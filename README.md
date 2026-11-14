@@ -1,0 +1,95 @@
+# mqtt-heater-operator
+
+A Kubernetes operator that turns `HeatingSchedule` resources into the built-in weekly
+schedule of Zigbee radiator thermostats (SONOFF TRVZB) via zigbee2mqtt and MQTT.
+
+The schedule is written **into the TRV itself**, so heating keeps following it even when the
+cluster, Mosquitto or zigbee2mqtt is down. The operator only needs to be up to change it.
+
+```yaml
+apiVersion: heating.home/v1alpha1
+kind: HeatingSchedule
+metadata:
+  name: living-room
+  namespace: home-system
+spec:
+  devices: [living_room/heater]   # zigbee2mqtt friendly names
+  defaultTemperature: 17          # °C outside all rules
+  rules:
+    - days: [Mon, Tue, Wed, Thu, Fri]
+      from: "06:30"
+      to: "08:00"
+      temperature: 21
+    - days: [Sat, Sun]
+      from: "08:00"
+      to: "23:00"
+      temperature: 21
+  # mode: auto        # auto (follow schedule) | heat (manual setpoint) | off
+  # suspend: false    # true = leave devices untouched
+```
+
+```
+$ kubectl -n home-system get hs
+NAME          DEVICES                  MODE   READY   LAST APPLIED
+living-room   ["living_room/heater"]   auto   True    2m
+```
+
+`status.schedule` shows what was written per weekday, e.g. `monday: "00:00/17 06:30/21 08:00/17"`,
+and `status.devices[].inSync` whether the TRV reports that schedule back.
+
+## How it works
+
+1. `spec` is converted into one transition string per weekday (`HH:MM/°C`, starting at 00:00).
+   Invalid specs (overlapping rules, more than 6 changes a day, not a 0.5 °C step) are reported as
+   `Ready=False / InvalidSchedule` and nothing is written.
+2. The operator publishes `system_mode` and `weekly_schedule_<day>` to `zigbee2mqtt/<device>/set`.
+3. It subscribes to `zigbee2mqtt/#` and compares what each TRV reports. A device that drifts
+   (e.g. after a reset) gets the schedule again, at most every 2 minutes.
+4. Every schedule is re-published after `--resync-interval` (default 6h) regardless.
+
+Limits: rules can't cross midnight (split them into `22:00–24:00` and `00:00–06:00`), and the
+TRV keeps its own clock, so times are TRV local time.
+
+## Configuration
+
+| Setting | Env / flag | Default |
+|---|---|---|
+| Broker | `MQTT_BROKER` / `--mqtt-broker` | `tcp://mosquitto.home-system.svc.cluster.local:1883` |
+| User | `MQTT_USERNAME` | `heater-operator` (set in `config/manager/manager.yaml`) |
+| Password | `MQTT_PASSWORD` | key `heater-operator` of the `mosquitto-users` Secret |
+| Base topic | `Z2M_BASE_TOPIC` / `--z2m-base-topic` | `zigbee2mqtt` |
+| Resync | `--resync-interval` | `6h` |
+
+The operator is deployed into `home-system`, next to Mosquitto, so it can read `mosquitto-users`.
+
+## Release pipeline
+
+`.github/workflows/release.yml` runs on every push to `main`:
+
+1. `make test` (unit tests + envtest)
+2. builds `ghcr.io/danielklt/mqtt-heater-operator:sha-<commit>` (and `:latest`) for linux/amd64
+3. renders `make build-installer` for that tag and commits it to
+   `DanielKlt/home-automation` under `clusters/server-01/mqtt-heater-operator/`
+   (`kustomization.yaml` + `install.yaml`). Flux applies it from there.
+
+One-time setup:
+
+- **GitOps access:** a GitHub App installed on `home-automation` with *Contents: read & write*.
+  Store its ID as repository **variable** `GITOPS_APP_ID` and its private key as **secret**
+  `GITOPS_APP_PRIVATE_KEY`.
+- **Image pulls:** make the ghcr package public (Package settings → Change visibility), or add an
+  `imagePullSecret` to the Deployment.
+- **MQTT user:** add a `heater-operator` key to the `mosquitto-users` Secret and restart Mosquitto.
+
+Keep `HeatingSchedule` resources outside the generated folder (e.g. `clusters/server-01/home-system/heating/`)
+so releases never overwrite them.
+
+## Development
+
+```sh
+make test            # unit tests + envtest
+make run             # run against the current kubeconfig (needs MQTT_* env and a reachable broker)
+make build-installer IMG=ghcr.io/danielklt/mqtt-heater-operator:dev   # render dist/install.yaml
+```
+
+After changing `api/v1alpha1`, run `make generate manifests`.
