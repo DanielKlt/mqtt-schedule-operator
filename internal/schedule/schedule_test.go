@@ -1,0 +1,144 @@
+package schedule
+
+import (
+	"strings"
+	"testing"
+
+	heatingv1alpha1 "github.com/danielklt/mqtt-heater-operator/api/v1alpha1"
+)
+
+var weekdays = []heatingv1alpha1.Weekday{"Mon", "Tue", "Wed", "Thu", "Fri"}
+
+func TestBuild(t *testing.T) {
+	tests := []struct {
+		name    string
+		spec    heatingv1alpha1.HeatingScheduleSpec
+		want    map[string]string // only the days checked
+		wantErr string
+	}{
+		{
+			name: "default only",
+			spec: heatingv1alpha1.HeatingScheduleSpec{DefaultTemperature: 17},
+			want: map[string]string{"monday": "00:00/17", "sunday": "00:00/17"},
+		},
+		{
+			name: "weekday morning and evening, weekend day",
+			spec: heatingv1alpha1.HeatingScheduleSpec{
+				DefaultTemperature: 17,
+				Rules: []heatingv1alpha1.HeatingRule{
+					{Days: weekdays, From: "17:00", To: "22:00", Temperature: 21.5},
+					{Days: weekdays, From: "06:30", To: "08:00", Temperature: 21},
+					{Days: []heatingv1alpha1.Weekday{"Sat", "Sun"}, From: "08:00", To: "23:00", Temperature: 21},
+				},
+			},
+			want: map[string]string{
+				"monday":   "00:00/17 06:30/21 08:00/17 17:00/21.5 22:00/17",
+				"friday":   "00:00/17 06:30/21 08:00/17 17:00/21.5 22:00/17",
+				"saturday": "00:00/17 08:00/21 23:00/17",
+			},
+		},
+		{
+			name: "rule from midnight and until end of day",
+			spec: heatingv1alpha1.HeatingScheduleSpec{
+				DefaultTemperature: 17,
+				Rules: []heatingv1alpha1.HeatingRule{
+					{Days: []heatingv1alpha1.Weekday{"Mon"}, From: "00:00", To: "06:00", Temperature: 19},
+					{Days: []heatingv1alpha1.Weekday{"Mon"}, From: "20:00", To: "24:00", Temperature: 20},
+				},
+			},
+			want: map[string]string{"monday": "00:00/19 06:00/17 20:00/20"},
+		},
+		{
+			name: "adjacent rules and rules equal to default collapse",
+			spec: heatingv1alpha1.HeatingScheduleSpec{
+				DefaultTemperature: 17,
+				Rules: []heatingv1alpha1.HeatingRule{
+					{Days: []heatingv1alpha1.Weekday{"Mon"}, From: "06:00", To: "08:00", Temperature: 21},
+					{Days: []heatingv1alpha1.Weekday{"Mon"}, From: "08:00", To: "10:00", Temperature: 21},
+					{Days: []heatingv1alpha1.Weekday{"Mon"}, From: "12:00", To: "13:00", Temperature: 17},
+				},
+			},
+			want: map[string]string{"monday": "00:00/17 06:00/21 10:00/17"},
+		},
+		{
+			name: "overlapping rules",
+			spec: heatingv1alpha1.HeatingScheduleSpec{
+				DefaultTemperature: 17,
+				Rules: []heatingv1alpha1.HeatingRule{
+					{Days: []heatingv1alpha1.Weekday{"Mon"}, From: "06:00", To: "09:00", Temperature: 21},
+					{Days: []heatingv1alpha1.Weekday{"Mon"}, From: "08:00", To: "10:00", Temperature: 20},
+				},
+			},
+			wantErr: "overlap",
+		},
+		{
+			name: "too many transitions",
+			spec: heatingv1alpha1.HeatingScheduleSpec{
+				DefaultTemperature: 17,
+				Rules: []heatingv1alpha1.HeatingRule{
+					{Days: []heatingv1alpha1.Weekday{"Tue"}, From: "01:00", To: "02:00", Temperature: 20},
+					{Days: []heatingv1alpha1.Weekday{"Tue"}, From: "03:00", To: "04:00", Temperature: 20},
+					{Days: []heatingv1alpha1.Weekday{"Tue"}, From: "05:00", To: "06:00", Temperature: 20},
+				},
+			},
+			wantErr: "at most 6",
+		},
+		{
+			name: "to before from",
+			spec: heatingv1alpha1.HeatingScheduleSpec{
+				DefaultTemperature: 17,
+				Rules: []heatingv1alpha1.HeatingRule{
+					{Days: []heatingv1alpha1.Weekday{"Mon"}, From: "22:00", To: "06:00", Temperature: 20},
+				},
+			},
+			wantErr: "must be after",
+		},
+		{
+			name:    "temperature step",
+			spec:    heatingv1alpha1.HeatingScheduleSpec{DefaultTemperature: 17.3},
+			wantErr: "multiple of 0.5",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Build(tt.spec)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("want error containing %q, got %v", tt.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(got) != 7 {
+				t.Fatalf("want 7 days, got %d", len(got))
+			}
+			for day, want := range tt.want {
+				if got[day] != want {
+					t.Errorf("%s: want %q, got %q", day, want, got[day])
+				}
+			}
+		})
+	}
+}
+
+func TestEqual(t *testing.T) {
+	if !Equal("00:00/17 06:30/21.5", "00:00/17.0 06:30/21.50") {
+		t.Error("formatting differences should compare equal")
+	}
+	if Equal("00:00/17 06:30/21", "00:00/17 06:30/21.5") {
+		t.Error("different temperatures should not compare equal")
+	}
+	if Equal("00:00/17", "garbage") {
+		t.Error("unparsable schedules should not compare equal")
+	}
+	desired := Week{"monday": "00:00/17"}
+	if WeekEqual(desired, Week{}) {
+		t.Error("missing day should not compare equal")
+	}
+	if !WeekEqual(desired, Week{"monday": "00:00/17.0", "tuesday": "x"}) {
+		t.Error("extra observed days should be ignored")
+	}
+}

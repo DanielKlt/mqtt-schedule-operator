@@ -1,0 +1,26 @@
+apiVersion: heating.home/v1alpha1
+kind: HeatingSchedule
+metadata:
+  labels:
+    app.kubernetes.io/name: mqtt-heater-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: living-room
+  namespace: home-system
+spec:
+  # zigbee2mqtt friendly names (or IEEE addresses until the device is renamed)
+  devices:
+    - living_room/heater
+  defaultTemperature: 17
+  rules:
+    - days: [Mon, Tue, Wed, Thu, Fri]
+      from: "06:30"
+      to: "08:00"
+      temperature: 21
+    - days: [Mon, Tue, Wed, Thu, Fri]
+      from: "17:00"
+      to: "22:00"
+      temperature: 21.5
+    - days: [Sat, Sun]
+      from: "08:00"
+      to: "23:00"
+      temperature: 21
