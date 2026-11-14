@@ -6,7 +6,7 @@ package schedule
 import (
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -86,7 +86,7 @@ func Build(spec heatingv1alpha1.HeatingScheduleSpec) (Week, error) {
 }
 
 func day(def float64, windows []window) ([]Transition, error) {
-	sort.Slice(windows, func(i, j int) bool { return windows[i].from < windows[j].from })
+	slices.SortFunc(windows, func(a, b window) int { return a.from - b.from })
 	for i := 1; i < len(windows); i++ {
 		if windows[i].from < windows[i-1].to {
 			return nil, fmt.Errorf("rules[%d] and rules[%d] overlap", windows[i-1].index, windows[i].index)
