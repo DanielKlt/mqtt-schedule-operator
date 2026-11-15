@@ -152,6 +152,48 @@ var _ = Describe("HeatingSchedule Controller", func() {
 		Expect(devices.published["bedroom/heater"]).To(HaveLen(2))
 	})
 
+	It("leaves devices alone while paused and re-applies the schedule afterwards", func() {
+		key := create("kids-room", heatingv1alpha1.HeatingScheduleSpec{
+			Devices:            []string{"kids_room/heater"},
+			DefaultTemperature: 17,
+		})
+		reconcileAndGet(key)
+		Expect(devices.published["kids_room/heater"]).To(HaveLen(1))
+
+		By("a manual override pauses the schedule for 2 hours")
+		hs := &heatingv1alpha1.HeatingSchedule{}
+		Expect(k8sClient.Get(ctx, key, hs)).To(Succeed())
+		pausedUntil := now.Add(2 * time.Hour)
+		hs.Spec.PausedUntil = &metav1.Time{Time: pausedUntil}
+		Expect(k8sClient.Update(ctx, hs)).To(Succeed())
+		// The device now reports the manual "heat" mode, which would normally count as drift.
+		manual := schedule.Week{}
+		for _, d := range schedule.Days {
+			manual[d.Long] = "00:00/17"
+		}
+		devices.states["kids_room/heater"] = mqtt.DeviceState{Schedule: manual, SystemMode: "heat", LastSeen: now}
+
+		now = now.Add(10 * time.Minute)
+		res, hs := reconcileAndGet(key)
+		Expect(devices.published["kids_room/heater"]).To(HaveLen(1), "nothing may be written while paused")
+		cond := meta.FindStatusCondition(hs.Status.Conditions, conditionReady)
+		Expect(cond.Reason).To(Equal("Paused"))
+		Expect(res.RequeueAfter).To(Equal(pausedUntil.Sub(now) + time.Second))
+
+		By("re-applying schedule and auto mode once the pause has ended")
+		now = pausedUntil.Add(time.Second)
+		_, hs = reconcileAndGet(key)
+		Expect(devices.published["kids_room/heater"]).To(HaveLen(2))
+		Expect(devices.published["kids_room/heater"][1]).To(HaveKeyWithValue("system_mode", "auto"))
+		Expect(meta.IsStatusConditionTrue(hs.Status.Conditions, conditionReady)).To(BeTrue())
+
+		By("not re-applying again on the next reconcile")
+		devices.states["kids_room/heater"] = mqtt.DeviceState{Schedule: manual, SystemMode: "auto", LastSeen: now}
+		now = now.Add(time.Minute)
+		reconcileAndGet(key)
+		Expect(devices.published["kids_room/heater"]).To(HaveLen(2))
+	})
+
 	It("reports an invalid schedule without publishing", func() {
 		key := create("office", heatingv1alpha1.HeatingScheduleSpec{
 			Devices:            []string{"office/heater"},

@@ -39,6 +39,10 @@ linters:
       rules:
         - name: comment-spacings
         - name: import-shadowing
+    misspell:
+      # "Mosquitto" is the MQTT broker, not a misspelled "mosquito"
+      ignore-rules:
+        - mosquitto
     modernize:
       disable:
         - omitzero

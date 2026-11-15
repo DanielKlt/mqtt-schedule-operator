@@ -26,6 +26,9 @@ spec:
     - jsonPath: .status.conditions[?(@.type=="Ready")].status
       name: Ready
       type: string
+    - jsonPath: .spec.pausedUntil
+      name: Paused Until
+      type: string
     - jsonPath: .status.lastAppliedTime
       name: Last Applied
       type: date
@@ -76,6 +79,14 @@ spec:
                 - auto
                 - heat
                 - "off"
+                type: string
+              pausedUntil:
+                description: |-
+                  pausedUntil is a temporary manual override, set e.g. by the chat service after a manual
+                  temperature change. Until this time the operator writes nothing to the devices (so a manual
+                  "heat" mode and setpoint are kept); afterwards it re-applies the schedule and mode once.
+                  A time in the past has no effect.
+                format: date-time
                 type: string
               rules:
                 description: |-

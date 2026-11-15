@@ -50,6 +50,21 @@ and `status.devices[].inSync` whether the TRV reports that schedule back.
 Limits: rules can't cross midnight (split them into `22:00–24:00` and `00:00–06:00`), and the
 TRV keeps its own clock, so times are TRV local time.
 
+## Manual overrides
+
+`spec.pausedUntil` (an RFC 3339 time) pauses a schedule: until then the operator writes nothing to its
+devices, not even drift corrections, and `Ready` is `False` with reason `Paused`. Right after that time it
+re-applies the weekly schedule and `mode` once. A time in the past has no effect.
+
+mqtt-chat-service sets it on `heater <raum> <grad> [dauer]` and switches the TRV to `heat` meanwhile, so
+manual temperatures hold for the given time. By hand:
+
+```sh
+kubectl -n home-system patch hs living-room --type merge -p '{"spec":{"pausedUntil":"2026-11-16T18:00:00+01:00"}}'
+```
+
+The field is not in Git, so Flux leaves it alone. `kubectl get hs` shows it in the `PAUSED UNTIL` column.
+
 ## Configuration
 
 | Setting | Env / flag | Default |
