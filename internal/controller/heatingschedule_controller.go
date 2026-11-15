@@ -110,11 +110,26 @@ func (r *HeatingScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	if hs.Status.LastAppliedTime != nil {
 		lastApplied = hs.Status.LastAppliedTime.Time
 	}
+
+	// A manual override (spec.pausedUntil) keeps the operator's hands off the devices,
+	// including drift correction, until it expires.
+	if p := hs.Spec.PausedUntil; p != nil && now.Before(p.Time) {
+		setReady(&hs, metav1.ConditionFalse, "Paused",
+			fmt.Sprintf("manual override until %s; devices are left unchanged", p.Format(time.RFC3339)))
+		if err := r.patchStatus(ctx, orig, &hs); err != nil {
+			return ctrl.Result{}, err
+		}
+		// Wake up right after the pause to re-apply the schedule.
+		return ctrl.Result{RequeueAfter: p.Sub(now) + time.Second}, nil
+	}
+
 	specChanged := hs.Status.ObservedGeneration != hs.Generation
 	resyncDue := now.Sub(lastApplied) >= r.ResyncInterval
 	driftRepublish := drifted && now.Sub(lastApplied) >= minRepublishInterval
+	// The pause has ended but the schedule wasn't written since it started.
+	pauseEnded := hs.Spec.PausedUntil != nil && lastApplied.Before(hs.Spec.PausedUntil.Time)
 
-	if specChanged || resyncDue || driftRepublish {
+	if specChanged || resyncDue || driftRepublish || pauseEnded {
 		payload := map[string]any{"system_mode": string(mode)}
 		for day, s := range desired {
 			payload["weekly_schedule_"+day] = s
@@ -128,7 +143,8 @@ func (r *HeatingScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 				return ctrl.Result{}, err
 			}
 		}
-		log.Info("published schedule", "devices", hs.Spec.Devices, "specChanged", specChanged, "resync", resyncDue, "drift", driftRepublish)
+		log.Info("published schedule", "devices", hs.Spec.Devices, "specChanged", specChanged, "resync", resyncDue,
+			"drift", driftRepublish, "pauseEnded", pauseEnded)
 		hs.Status.ObservedGeneration = hs.Generation
 		hs.Status.LastAppliedTime = &metav1.Time{Time: now}
 		lastApplied = now

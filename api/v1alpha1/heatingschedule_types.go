@@ -87,6 +87,13 @@ type HeatingScheduleSpec struct {
 	// suspend stops the operator from writing to the devices; their current schedule stays as is.
 	// +optional
 	Suspend bool `json:"suspend,omitempty"`
+
+	// pausedUntil is a temporary manual override, set e.g. by the chat service after a manual
+	// temperature change. Until this time the operator writes nothing to the devices (so a manual
+	// "heat" mode and setpoint are kept); afterwards it re-applies the schedule and mode once.
+	// A time in the past has no effect.
+	// +optional
+	PausedUntil *metav1.Time `json:"pausedUntil,omitempty"`
 }
 
 // DeviceStatus reports what the operator last saw from one TRV.
@@ -137,6 +144,7 @@ type HeatingScheduleStatus struct {
 // +kubebuilder:printcolumn:name="Devices",type=string,JSONPath=`.spec.devices`
 // +kubebuilder:printcolumn:name="Mode",type=string,JSONPath=`.spec.mode`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
+// +kubebuilder:printcolumn:name="Paused Until",type=string,JSONPath=`.spec.pausedUntil`
 // +kubebuilder:printcolumn:name="Last Applied",type=date,JSONPath=`.status.lastAppliedTime`
 
 // HeatingSchedule is the Schema for the heatingschedules API

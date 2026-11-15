@@ -12,12 +12,14 @@ import (
 )
 
 func objects() (*corev1.Secret, *appsv1.Deployment) {
-	return &corev1.Secret{
+	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "mosquitto-users", Namespace: "home-system"},
 		Data:       map[string][]byte{"zigbee2mqtt": []byte("existing")},
-	}, &appsv1.Deployment{
+	}
+	deploy := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: "mosquitto", Namespace: "home-system"},
 	}
+	return secret, deploy
 }
 
 var opts = Options{Namespace: "home-system", Secret: "mosquitto-users", Deployment: "mosquitto", User: "heater-operator"}
