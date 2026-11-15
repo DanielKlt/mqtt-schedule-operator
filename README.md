@@ -56,7 +56,7 @@ TRV keeps its own clock, so times are TRV local time.
 |---|---|---|
 | Broker | `MQTT_BROKER` / `--mqtt-broker` | `tcp://mosquitto.home-system.svc.cluster.local:1883` |
 | User | `MQTT_USERNAME` | `heater-operator` (set in `config/manager/manager.yaml`) |
-| Password | `MQTT_PASSWORD` | key `heater-operator` of the `mosquitto-users` Secret |
+| Password | `MQTT_PASSWORD` | key `heater-operator` of the `mosquitto-users` Secret (created by the `ensure-mqtt-user` Job) |
 | Base topic | `Z2M_BASE_TOPIC` / `--z2m-base-topic` | `zigbee2mqtt` |
 | Resync | `--resync-interval` | `6h` |
 
@@ -79,7 +79,10 @@ One-time setup:
   `GITOPS_APP_PRIVATE_KEY`.
 - **Image pulls:** make the ghcr package public (Package settings → Change visibility), or add an
   `imagePullSecret` to the Deployment.
-- **MQTT user:** add a `heater-operator` key to the `mosquitto-users` Secret and restart Mosquitto.
+- **MQTT user:** nothing to do. The `ensure-mqtt-user` Job (shipped in `install.yaml`) adds a
+  `heater-operator` key with a random password to `mosquitto-users` if it is missing and restarts
+  Mosquitto. Existing users are never changed; run the operator binary with `--ensure-mqtt-user=<name>`
+  to do the same by hand.
 
 Keep `HeatingSchedule` resources outside the generated folder (e.g. `clusters/server-01/home-system/heating/`)
 so releases never overwrite them.

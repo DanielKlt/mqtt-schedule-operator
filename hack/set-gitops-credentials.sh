@@ -24,7 +24,9 @@ SECRET="${FLUX_SECRET:-flux-system}"
 for cmd in kubectl gh base64; do
   command -v "$cmd" >/dev/null || { echo "error: $cmd not found" >&2; exit 1; }
 done
-gh auth status >/dev/null 2>&1 || { echo "error: run 'gh auth login' first" >&2; exit 1; }
+# --active: other (inactive) gh accounts with expired tokens must not fail the check
+gh auth status --active >/dev/null 2>&1 || { echo "error: run 'gh auth login' first" >&2; exit 1; }
+echo "Using GitHub account $(gh api user -q .login)"
 
 # Read one key of the Flux secret, decoded. Values only travel through pipes, never argv or the terminal.
 secret_value() {
