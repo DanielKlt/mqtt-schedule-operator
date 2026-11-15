@@ -98,5 +98,8 @@ spec:
             memory: 64Mi
         volumeMounts: []
       volumes: []
+      # The ghcr.io package is private; hack/create-ghcr-pull-secret.sh creates this Secret.
+      imagePullSecrets:
+        - name: ghcr-pull
       serviceAccountName: controller-manager
       terminationGracePeriodSeconds: 10
