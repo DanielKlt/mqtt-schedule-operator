@@ -7,6 +7,9 @@ metadata:
     control-plane: controller-manager
     app.kubernetes.io/name: mqtt-heater-operator
     app.kubernetes.io/managed-by: kustomize
+  annotations:
+    # Stakater Reloader restarts the operator when mosquitto-users (its MQTT password) changes.
+    reloader.stakater.com/auto: "true"
 spec:
   selector:
     matchLabels:
