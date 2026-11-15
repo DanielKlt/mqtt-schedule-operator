@@ -17,6 +17,7 @@ limitations under the License.
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"flag"
 	"os"
@@ -28,6 +29,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/event"
@@ -40,6 +42,7 @@ import (
 	heatingv1alpha1 "github.com/danielklt/mqtt-heater-operator/api/v1alpha1"
 	"github.com/danielklt/mqtt-heater-operator/internal/controller"
 	"github.com/danielklt/mqtt-heater-operator/internal/mqtt"
+	"github.com/danielklt/mqtt-heater-operator/internal/mqttuser"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -93,6 +96,14 @@ func main() {
 		"zigbee2mqtt base topic (env Z2M_BASE_TOPIC).")
 	flag.DurationVar(&resyncInterval, "resync-interval", 6*time.Hour,
 		"Re-publish every schedule after this interval even if nothing changed.")
+	var userOpts mqttuser.Options
+	flag.StringVar(&userOpts.User, "ensure-mqtt-user", "",
+		"Job mode: add this MQTT user with a random password to the users Secret if missing, restart Mosquitto, and exit.")
+	flag.StringVar(&userOpts.Secret, "mqtt-users-secret", "mosquitto-users", "Job mode: Mosquitto users Secret.")
+	flag.StringVar(&userOpts.Deployment, "mosquitto-deployment", "mosquitto",
+		"Job mode: Mosquitto Deployment to restart after adding a user.")
+	flag.StringVar(&userOpts.Namespace, "mosquitto-namespace", envOr("POD_NAMESPACE", "home-system"),
+		"Job mode: namespace of the users Secret and the Mosquitto Deployment (env POD_NAMESPACE).")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -100,6 +111,10 @@ func main() {
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+
+	if userOpts.User != "" {
+		os.Exit(ensureMQTTUser(userOpts))
+	}
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -249,4 +264,34 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// ensureMQTTUser runs the --ensure-mqtt-user Job mode and returns the process exit code.
+func ensureMQTTUser(o mqttuser.Options) int {
+	log := ctrl.Log.WithName("ensure-mqtt-user")
+	cfg, err := ctrl.GetConfig()
+	if err != nil {
+		log.Error(err, "Failed to load Kubernetes config")
+		return 1
+	}
+	cs, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		log.Error(err, "Failed to create Kubernetes client")
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	created, err := mqttuser.Ensure(ctx, cs, o, time.Now())
+	if err != nil {
+		log.Error(err, "Failed to ensure MQTT user", "user", o.User)
+		return 1
+	}
+	if created {
+		log.Info("Added MQTT user and restarted Mosquitto", "user", o.User,
+			"secret", o.Namespace+"/"+o.Secret, "deployment", o.Deployment)
+	} else {
+		log.Info("MQTT user already exists, nothing to do", "user", o.User)
+	}
+	return 0
 }
