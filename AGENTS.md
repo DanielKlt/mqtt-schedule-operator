@@ -1,5 +1,22 @@
 # mqtt-heater-operator - AI Agent Guide
 
+## Big picture first
+
+This operator is one part of the home automation. **The architecture, all related repos, the
+MQTT/CRD contracts between them and the deployment flow are described in
+[home-automation/AGENTS.md](https://github.com/DanielKlt/home-automation/blob/main/AGENTS.md)**
+(locally `../home-automation/AGENTS.md`). Read it before changing anything that crosses a repo
+boundary (CRD fields, MQTT topics, RBAC, deployment). If your change alters the big picture,
+update that file too.
+
+Related repos (siblings in `~/workspace/`):
+- `../home-automation`: GitOps hub. `HeatingSchedule` instances live in
+  `clusters/server-01/home-system/heating/`; CI of this repo commits the rendered manifests to
+  `clusters/server-01/mqtt-heater-operator/` (don't edit them by hand).
+- `../mqtt-chat-service`: chat bot that reads `HeatingSchedule`s and sets `spec.pausedUntil` for
+  manual overrides. It keeps a copy of this CRD: after changing `api/`, run `make sync-crd` there
+  and keep `pausedUntil` backwards compatible.
+
 ## Project Structure
 
 **Single-group layout (default):**
