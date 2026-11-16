@@ -107,7 +107,16 @@ so releases never overwrite them.
 ```sh
 make test            # unit tests + envtest
 make run             # run against the current kubeconfig (needs MQTT_* env and a reachable broker)
+make test-e2e        # Kind cluster + Mosquitto + fake TRV, exercises HeatingSchedule CRs (needs kind and docker)
 make build-installer IMG=ghcr.io/danielklt/mqtt-heater-operator:dev   # render dist/install.yaml
 ```
 
 After changing `api/v1alpha1`, run `make generate manifests`.
+
+## Dependency updates
+
+Dependabot (`.github/dependabot.yml`) opens weekly PRs for Go modules and GitHub Actions.
+Minor and patch updates get auto-merge enabled (`.github/workflows/dependabot-automerge.yml`);
+GitHub merges them once the required checks **Lint**, **Unit tests** and **E2E tests** pass.
+Major updates wait for a manual review. This needs "Allow auto-merge" enabled and a branch
+protection rule on `main` that requires those three checks.

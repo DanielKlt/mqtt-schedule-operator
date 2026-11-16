@@ -1,0 +1,117 @@
+# E2E fixtures in the operator's namespace (home-system):
+#   - an anonymous Mosquitto broker named like the real one, so the default
+#     --mqtt-broker address and the ensure-mqtt-user Job's restart both work
+#   - an empty mosquitto-users Secret for the Job to add the operator's user to
+#   - a fake TRV that answers every zigbee2mqtt "<device>/set" command by publishing
+#     the same payload as the device's state, like a TRV that applied the change
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mosquitto-users
+type: Opaque
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mosquitto-config
+data:
+  mosquitto.conf: |
+    listener 1883
+    allow_anonymous true
+    persistence false
+    log_dest stdout
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mosquitto
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mosquitto
+  template:
+    metadata:
+      labels:
+        app: mosquitto
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1883
+        runAsGroup: 1883
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mosquitto
+          image: eclipse-mosquitto:2
+          args: [mosquitto, -c, /config/mosquitto.conf]
+          ports:
+            - name: mqtt
+              containerPort: 1883
+          readinessProbe:
+            tcpSocket:
+              port: mqtt
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: config
+          configMap:
+            name: mosquitto-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mosquitto
+spec:
+  selector:
+    app: mosquitto
+  ports:
+    - name: mqtt
+      port: 1883
+      targetPort: mqtt
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-trv
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fake-trv
+  template:
+    metadata:
+      labels:
+        app: fake-trv
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1883
+        runAsGroup: 1883
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fake-trv
+          image: eclipse-mosquitto:2
+          command: [/bin/sh, -c]
+          # Reconnect if the broker restarts (the ensure-mqtt-user Job restarts it).
+          args:
+            - |
+              while true; do
+                mosquitto_sub -h mosquitto -t 'zigbee2mqtt/+/set' -v |
+                while read -r topic payload; do
+                  echo "received $topic $payload"
+                  mosquitto_pub -h mosquitto -t "${topic%/set}" -m "$payload"
+                done
+                sleep 1
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

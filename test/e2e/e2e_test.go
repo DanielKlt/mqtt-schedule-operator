@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -33,8 +34,14 @@ import (
 	"github.com/danielklt/mqtt-heater-operator/test/utils"
 )
 
-// namespace where the project is deployed in
-const namespace = "mqtt-heater-operator-system"
+// namespace where the project is deployed in (config/default sets it)
+const namespace = "home-system"
+
+// mqttFixtures deploys a Mosquitto broker and a fake TRV into the namespace
+const mqttFixtures = "test/e2e/testdata/mosquitto.yaml"
+
+// ensureMQTTUserJob is the Job that adds the operator's user to the mosquitto-users Secret
+const ensureMQTTUserJob = "mqtt-heater-operator-ensure-mqtt-user"
 
 // serviceAccountName created for the project
 const serviceAccountName = "mqtt-heater-operator-controller-manager"
@@ -63,6 +70,12 @@ var _ = Describe("Manager", Ordered, func() {
 		_, err = utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred(), "Failed to label namespace with restricted policy")
 
+		By("deploying the MQTT broker and the fake TRV")
+		cmd = exec.Command("kubectl", "apply", "-n", namespace, "-f", mqttFixtures)
+		_, err = utils.Run(cmd)
+		Expect(err).NotTo(HaveOccurred(), "Failed to deploy the MQTT fixtures")
+		waitForRollout("mosquitto")
+
 		By("installing CRDs")
 		cmd = exec.Command("make", "install")
 		_, err = utils.Run(cmd)
@@ -72,6 +85,23 @@ var _ = Describe("Manager", Ordered, func() {
 		cmd = exec.Command("make", "deploy", fmt.Sprintf("IMG=%s", managerImage))
 		_, err = utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred(), "Failed to deploy the controller-manager")
+
+		By("waiting for the ensure-mqtt-user Job to create the operator's MQTT user")
+		cmd = exec.Command("kubectl", "wait", "-n", namespace, "--for=condition=complete",
+			"job/"+ensureMQTTUserJob, "--timeout=3m")
+		_, err = utils.Run(cmd)
+		Expect(err).NotTo(HaveOccurred(), "ensure-mqtt-user Job did not complete")
+
+		By("checking that the Job added the heater-operator user to mosquitto-users")
+		cmd = exec.Command("kubectl", "get", "secret", "mosquitto-users", "-n", namespace,
+			"-o", "jsonpath={.data.heater-operator}")
+		password, err := utils.Run(cmd)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(password).NotTo(BeEmpty(), "heater-operator user missing from mosquitto-users")
+
+		// The Job restarts Mosquitto after adding a user.
+		waitForRollout("mosquitto")
+		waitForRollout("fake-trv")
 	})
 
 	// After all tests have been executed, clean up by undeploying the controller, uninstalling CRDs,
@@ -115,6 +145,18 @@ var _ = Describe("Manager", Ordered, func() {
 				_, _ = fmt.Fprintf(GinkgoWriter, "Kubernetes events:\n%s", eventsOutput)
 			} else {
 				_, _ = fmt.Fprintf(GinkgoWriter, "Failed to get Kubernetes events: %s", err)
+			}
+
+			By("Fetching fake TRV logs")
+			cmd = exec.Command("kubectl", "logs", "deployment/fake-trv", "-n", namespace)
+			if out, err := utils.Run(cmd); err == nil {
+				_, _ = fmt.Fprintf(GinkgoWriter, "Fake TRV logs:\n%s", out)
+			}
+
+			By("Fetching HeatingSchedules")
+			cmd = exec.Command("kubectl", "get", "heatingschedules", "-n", namespace, "-o", "yaml")
+			if out, err := utils.Run(cmd); err == nil {
+				_, _ = fmt.Fprintf(GinkgoWriter, "HeatingSchedules:\n%s", out)
 			}
 
 			By("Fetching curl-metrics logs")
@@ -270,17 +312,183 @@ var _ = Describe("Manager", Ordered, func() {
 
 		// +kubebuilder:scaffold:e2e-webhooks-checks
 
-		// TODO: Customize the e2e test suite with scenarios specific to your project.
-		// Consider applying sample/CR(s) and check their status and/or verifying
-		// the reconciliation by using the metrics, i.e.:
-		// metricsOutput, err := getMetricsOutput()
-		// Expect(err).NotTo(HaveOccurred(), "Failed to retrieve logs from curl pod")
-		// Expect(metricsOutput).To(ContainSubstring(
-		//    fmt.Sprintf(`controller_runtime_reconcile_total{controller="%s",result="success"} 1`,
-		//    strings.ToLower(<Kind>),
-		// ))
+	})
+
+	Context("HeatingSchedule", func() {
+		const (
+			hsName   = "e2e-living-room"
+			device   = "e2e_heater"
+			setTopic = "zigbee2mqtt/" + device + "/set"
+			monday   = "00:00/17 06:30/21 08:00/17"
+		)
+
+		It("should have a fake TRV listening for zigbee2mqtt commands", func() {
+			// Proves the fake TRV is subscribed before the operator publishes anything;
+			// the operator ignores the echoed state because it carries no TRV fields.
+			Eventually(func(g Gomega) {
+				cmd := exec.Command("kubectl", "exec", "-n", namespace, "deployment/mosquitto", "--",
+					"mosquitto_pub", "-h", "localhost", "-t", "zigbee2mqtt/e2e_probe/set", "-m", "{}")
+				_, err := utils.Run(cmd)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(fakeTRVLogs()).To(ContainSubstring("received zigbee2mqtt/e2e_probe/set"))
+			}).Should(Succeed())
+		})
+
+		It("should publish the schedule to the device and become Ready", func() {
+			By("creating the HeatingSchedule")
+			Expect(applyManifest(heatingSchedule(hsName, device, 17))).To(Succeed())
+
+			By("waiting for the Ready condition")
+			Eventually(func(g Gomega) {
+				g.Expect(hsField(hsName, `{.status.conditions[?(@.type=="Ready")].status}`)).To(Equal("True"))
+				g.Expect(hsField(hsName, `{.status.conditions[?(@.type=="Ready")].reason}`)).To(Equal("Applied"))
+				g.Expect(hsField(hsName, "{.status.observedGeneration}")).To(Equal(hsField(hsName, "{.metadata.generation}")))
+			}).Should(Succeed())
+
+			By("checking the computed schedule in the status")
+			Expect(hsField(hsName, "{.status.schedule.monday}")).To(Equal(monday))
+			Expect(hsField(hsName, "{.status.schedule.sunday}")).To(Equal("00:00/17"))
+
+			By("checking the TRV received the schedule and mode over MQTT")
+			Eventually(func(g Gomega) {
+				logs := fakeTRVLogs()
+				g.Expect(logs).To(ContainSubstring("received " + setTopic))
+				g.Expect(logs).To(ContainSubstring(`"system_mode":"auto"`))
+				g.Expect(logs).To(ContainSubstring(`"weekly_schedule_monday":"` + monday + `"`))
+			}).Should(Succeed())
+		})
+
+		It("should report the device in sync once it reports the schedule back", func() {
+			Eventually(func(g Gomega) {
+				g.Expect(hsField(hsName, "{.status.devices[0].name}")).To(Equal(device))
+				g.Expect(hsField(hsName, "{.status.devices[0].inSync}")).To(Equal("true"))
+				g.Expect(hsField(hsName, "{.status.devices[0].lastSeen}")).NotTo(BeEmpty())
+			}).Should(Succeed())
+		})
+
+		It("should reject out-of-range temperatures through CRD validation", func() {
+			err := applyManifest(heatingSchedule("e2e-too-hot", "e2e_too_hot", 50))
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("defaultTemperature"))
+		})
+
+		It("should report InvalidSchedule for overlapping rules", func() {
+			const name = "e2e-overlap"
+			Expect(applyManifest(fmt.Sprintf(`apiVersion: heating.home/v1alpha1
+kind: HeatingSchedule
+metadata:
+  name: %s
+  namespace: %s
+spec:
+  devices: [e2e_overlap]
+  defaultTemperature: 17
+  rules:
+    - {days: [Mon], from: "06:00", to: "09:00", temperature: 21}
+    - {days: [Mon], from: "08:00", to: "10:00", temperature: 20}
+`, name, namespace))).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				g.Expect(hsField(name, `{.status.conditions[?(@.type=="Ready")].status}`)).To(Equal("False"))
+				g.Expect(hsField(name, `{.status.conditions[?(@.type=="Ready")].reason}`)).To(Equal("InvalidSchedule"))
+				g.Expect(hsField(name, `{.status.conditions[?(@.type=="Ready")].message}`)).To(ContainSubstring("overlap"))
+			}).Should(Succeed())
+			Expect(fakeTRVLogs()).NotTo(ContainSubstring("zigbee2mqtt/e2e_overlap/set"))
+
+			cmd := exec.Command("kubectl", "delete", "heatingschedule", name, "-n", namespace)
+			_, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("should leave the devices alone while suspended", func() {
+			patchHS(hsName, `{"spec":{"suspend":true}}`)
+			Eventually(func(g Gomega) {
+				g.Expect(hsField(hsName, `{.status.conditions[?(@.type=="Ready")].status}`)).To(Equal("False"))
+				g.Expect(hsField(hsName, `{.status.conditions[?(@.type=="Ready")].reason}`)).To(Equal("Suspended"))
+			}).Should(Succeed())
+		})
+
+		It("should pause until spec.pausedUntil and re-apply the schedule afterwards", func() {
+			published := strings.Count(fakeTRVLogs(), "received "+setTopic)
+			pausedUntil := time.Now().Add(20 * time.Second).UTC().Format(time.RFC3339)
+
+			By("pausing the schedule")
+			patchHS(hsName, fmt.Sprintf(`{"spec":{"suspend":false,"pausedUntil":%q}}`, pausedUntil))
+			Eventually(func(g Gomega) {
+				g.Expect(hsField(hsName, `{.status.conditions[?(@.type=="Ready")].reason}`)).To(Equal("Paused"))
+			}).Should(Succeed())
+			Expect(strings.Count(fakeTRVLogs(), "received "+setTopic)).To(Equal(published),
+				"operator wrote to the device while paused")
+
+			By("waiting for the pause to end")
+			Eventually(func(g Gomega) {
+				g.Expect(hsField(hsName, `{.status.conditions[?(@.type=="Ready")].reason}`)).To(Equal("Applied"))
+				g.Expect(strings.Count(fakeTRVLogs(), "received "+setTopic)).To(BeNumerically(">", published))
+			}).Should(Succeed())
+		})
 	})
 })
+
+// waitForRollout waits until the named Deployment in the test namespace is fully rolled out.
+func waitForRollout(deployment string) {
+	By("waiting for the " + deployment + " Deployment to roll out")
+	cmd := exec.Command("kubectl", "rollout", "status", "deployment/"+deployment,
+		"-n", namespace, "--timeout=3m")
+	_, err := utils.Run(cmd)
+	ExpectWithOffset(1, err).NotTo(HaveOccurred(), "Deployment %s did not roll out", deployment)
+}
+
+// heatingSchedule returns a HeatingSchedule manifest with one weekday morning rule.
+func heatingSchedule(name, device string, defaultTemperature float64) string {
+	return fmt.Sprintf(`apiVersion: heating.home/v1alpha1
+kind: HeatingSchedule
+metadata:
+  name: %s
+  namespace: %s
+spec:
+  devices: [%s]
+  defaultTemperature: %v
+  rules:
+    - days: [Mon, Tue, Wed, Thu, Fri]
+      from: "06:30"
+      to: "08:00"
+      temperature: 21
+`, name, namespace, device, defaultTemperature)
+}
+
+// applyManifest applies a YAML manifest with kubectl.
+func applyManifest(manifest string) error {
+	cmd := exec.Command("kubectl", "apply", "-f", "-")
+	cmd.Stdin = strings.NewReader(manifest)
+	_, err := utils.Run(cmd)
+	return err
+}
+
+// hsField returns a jsonpath field of a HeatingSchedule, or "" if it cannot be read.
+func hsField(name, jsonpath string) string {
+	cmd := exec.Command("kubectl", "get", "heatingschedule", name, "-n", namespace, "-o", "jsonpath="+jsonpath)
+	out, err := utils.Run(cmd)
+	if err != nil {
+		return ""
+	}
+	return out
+}
+
+// patchHS merge-patches a HeatingSchedule.
+func patchHS(name, patch string) {
+	cmd := exec.Command("kubectl", "patch", "heatingschedule", name, "-n", namespace, "--type=merge", "-p", patch)
+	_, err := utils.Run(cmd)
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+}
+
+// fakeTRVLogs returns everything the fake TRV received, or "" if the logs cannot be read.
+func fakeTRVLogs() string {
+	cmd := exec.Command("kubectl", "logs", "deployment/fake-trv", "-n", namespace)
+	out, err := utils.Run(cmd)
+	if err != nil {
+		return ""
+	}
+	return out
+}
 
 // serviceAccountToken returns a token for the specified service account in the given namespace.
 // It uses the Kubernetes TokenRequest API to generate a token by directly sending a request
