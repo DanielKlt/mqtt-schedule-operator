@@ -16,7 +16,8 @@ metadata:
   name: mosquitto-config
 data:
   mosquitto.conf: |
-    listener 1883
+    # IPv4 only: pods in the CI Kind cluster may have no usable IPv6.
+    listener 1883 0.0.0.0
     allow_anonymous true
     persistence false
     log_dest stdout
@@ -35,6 +36,8 @@ spec:
       labels:
         app: mosquitto
     spec:
+      # Neither process handles SIGTERM quickly; don't hold up the Job-triggered restart.
+      terminationGracePeriodSeconds: 2
       securityContext:
         runAsNonRoot: true
         runAsUser: 1883
@@ -43,7 +46,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mosquitto
-          image: eclipse-mosquitto:2
+          image: eclipse-mosquitto:2.0.22
           args: [mosquitto, -c, /config/mosquitto.conf]
           ports:
             - name: mqtt
@@ -90,6 +93,8 @@ spec:
       labels:
         app: fake-trv
     spec:
+      # Neither process handles SIGTERM quickly; don't hold up the Job-triggered restart.
+      terminationGracePeriodSeconds: 2
       securityContext:
         runAsNonRoot: true
         runAsUser: 1883
@@ -98,7 +103,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: fake-trv
-          image: eclipse-mosquitto:2
+          image: eclipse-mosquitto:2.0.22
           command: [/bin/sh, -c]
           # Reconnect if the broker restarts (the ensure-mqtt-user Job restarts it).
           args:
