@@ -1,10 +1,8 @@
-# Turns on auto-merge for Dependabot minor and patch updates. GitHub then squash-merges
-# the PR once the required status checks on main pass (Lint, Unit tests, E2E tests);
-# major updates are left for a manual review.
-#
-# Required repository setup:
-#   - Settings > General > "Allow auto-merge"
-#   - a branch protection rule (or ruleset) on main that requires the checks above
+# Merges Dependabot minor and patch updates once Lint, Unit tests and E2E tests have
+# passed on the PR's head commit. The checks run inside this workflow and the merge job
+# needs all of them, so nothing is merged untested. This does not rely on branch
+# protection or GitHub's auto-merge, which private repos on GitHub Free don't have.
+# Major updates are left for a manual review.
 #
 # A merge done with GITHUB_TOKEN does not trigger other workflows, so the Release
 # workflow would not deploy the update. To deploy Dependabot updates automatically,
@@ -17,12 +15,13 @@ on: pull_request
 permissions: {}
 
 jobs:
-  automerge:
+  metadata:
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'DanielKlt/mqtt-heater-operator'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      pull-requests: read
+    outputs:
+      update-type: ${{ steps.meta.outputs.update-type }}
     steps:
       - name: Fetch Dependabot metadata
         id: meta
@@ -30,9 +29,39 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Enable auto-merge for minor and patch updates
-        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+  lint:
+    needs: metadata
+    if: needs.metadata.outputs.update-type != 'version-update:semver-major'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/lint.yml
+
+  test:
+    needs: metadata
+    if: needs.metadata.outputs.update-type != 'version-update:semver-major'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+
+  e2e:
+    needs: metadata
+    if: needs.metadata.outputs.update-type != 'version-update:semver-major'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test-e2e.yml
+
+  merge:
+    # Runs only if every job above succeeded (skipped or failed jobs block it).
+    needs: [metadata, lint, test, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge the tested commit
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN || secrets.GITHUB_TOKEN }}
-        run: gh pr merge --auto --squash "$PR_URL"
+        # --match-head-commit refuses to merge if Dependabot pushed a newer commit meanwhile.
+        run: gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
