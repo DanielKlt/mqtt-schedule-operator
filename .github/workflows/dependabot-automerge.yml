@@ -1,0 +1,38 @@
+# Turns on auto-merge for Dependabot minor and patch updates. GitHub then squash-merges
+# the PR once the required status checks on main pass (Lint, Unit tests, E2E tests);
+# major updates are left for a manual review.
+#
+# Required repository setup:
+#   - Settings > General > "Allow auto-merge"
+#   - a branch protection rule (or ruleset) on main that requires the checks above
+#
+# A merge done with GITHUB_TOKEN does not trigger other workflows, so the Release
+# workflow would not deploy the update. To deploy Dependabot updates automatically,
+# add a Dependabot secret DEPENDABOT_AUTOMERGE_TOKEN (fine-grained PAT for this repo
+# with "Contents" and "Pull requests" read & write).
+name: Dependabot auto-merge
+
+on: pull_request
+
+permissions: {}
+
+jobs:
+  automerge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'DanielKlt/mqtt-heater-operator'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Fetch Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enable auto-merge for minor and patch updates
+        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: gh pr merge --auto --squash "$PR_URL"

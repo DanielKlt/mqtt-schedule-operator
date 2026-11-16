@@ -1,0 +1,43 @@
+# Weekly dependency updates. Minor and patch updates are merged automatically once
+# Lint, Tests and E2E Tests pass (see .github/workflows/dependabot-automerge.yml).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "deps"
+    groups:
+      # client-go, apimachinery and controller-runtime must move together.
+      kubernetes:
+        patterns:
+          - "k8s.io/*"
+          - "sigs.k8s.io/*"
+      testing:
+        patterns:
+          - "github.com/onsi/*"
+      # Everything else in one PR per week instead of one PR per module.
+      go-minor-and-patch:
+        update-types: [minor, patch]
+        exclude-patterns:
+          - "k8s.io/*"
+          - "sigs.k8s.io/*"
+          - "github.com/onsi/*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]

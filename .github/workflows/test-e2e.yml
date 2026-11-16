@@ -1,0 +1,45 @@
+# Deploys the operator into a Kind cluster together with a Mosquitto broker and a
+# fake TRV (test/e2e/testdata/mosquitto.yaml) and exercises HeatingSchedule CRs.
+name: E2E Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-e2e:
+    permissions:
+      contents: read
+    name: E2E tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install Kind
+        run: |
+          go install sigs.k8s.io/kind@v0.33.0
+          kind version
+
+      - name: Running Test e2e
+        env:
+          # No webhooks, so cert-manager is not needed.
+          CERT_MANAGER_INSTALL_SKIP: "true"
+        run: |
+          go mod tidy
+          make test-e2e
