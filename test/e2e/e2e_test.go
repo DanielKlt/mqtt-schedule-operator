@@ -147,6 +147,21 @@ var _ = Describe("Manager", Ordered, func() {
 				_, _ = fmt.Fprintf(GinkgoWriter, "Failed to get Kubernetes events: %s", err)
 			}
 
+			By("Fetching MQTT fixture pods and Mosquitto logs")
+			cmd = exec.Command("kubectl", "get", "pods", "-n", namespace, "-o", "wide")
+			if out, err := utils.Run(cmd); err == nil {
+				_, _ = fmt.Fprintf(GinkgoWriter, "Pods:\n%s", out)
+			}
+			for _, args := range [][]string{
+				{"logs", "deployment/mosquitto", "-n", namespace, "--tail=100"},
+				{"logs", "deployment/mosquitto", "-n", namespace, "--previous", "--tail=100"},
+				{"describe", "pods", "-l", "app=mosquitto", "-n", namespace},
+			} {
+				cmd = exec.Command("kubectl", args...)
+				out, _ := utils.Run(cmd)
+				_, _ = fmt.Fprintf(GinkgoWriter, "kubectl %s:\n%s\n", strings.Join(args, " "), out)
+			}
+
 			By("Fetching fake TRV logs")
 			cmd = exec.Command("kubectl", "logs", "deployment/fake-trv", "-n", namespace)
 			if out, err := utils.Run(cmd); err == nil {
