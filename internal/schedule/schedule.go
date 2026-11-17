@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	heatingv1alpha1 "github.com/danielklt/mqtt-heater-operator/api/v1alpha1"
+	heatingv1alpha1 "github.com/danielklt/mqtt-schedule-operator/api/heating/v1alpha1"
 )
 
 // MaxTransitions is the number of transitions per day a TRVZB accepts.

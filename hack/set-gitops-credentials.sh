@@ -13,7 +13,7 @@
 #   FLUX_SECRET     name of the Flux secret                 (default: flux-system)
 set -euo pipefail
 
-REPO="${1:-DanielKlt/mqtt-heater-operator}"
+REPO="${1:-DanielKlt/mqtt-schedule-operator}"
 export KUBECONFIG="${FLUX_KUBECONFIG:-$HOME/.kube/microk8s-server-01}"
 [[ -f "$KUBECONFIG" ]] || { echo "error: kubeconfig $KUBECONFIG not found (set FLUX_KUBECONFIG)" >&2; exit 1; }
 kubectl get --request-timeout=10s -n "${FLUX_NAMESPACE:-flux-system}" secret "${FLUX_SECRET:-flux-system}" >/dev/null || {

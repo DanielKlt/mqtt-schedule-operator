@@ -12,14 +12,14 @@
 #   GHCR_USER        GitHub user owning the token (default: DanielKlt)
 #   NAMESPACE        namespace of the operator    (default: home-system)
 #   SECRET_NAME      name of the pull Secret      (default: ghcr-pull)
-#   IMAGE            image used to test the token (default: danielklt/mqtt-heater-operator)
+#   IMAGE            image used to test the token (default: danielklt/mqtt-schedule-operator)
 set -euo pipefail
 
 export KUBECONFIG="${FLUX_KUBECONFIG:-$HOME/.kube/microk8s-server-01}"
 GHCR_USER="${GHCR_USER:-DanielKlt}"
 NAMESPACE="${NAMESPACE:-home-system}"
 SECRET_NAME="${SECRET_NAME:-ghcr-pull}"
-IMAGE="${IMAGE:-danielklt/mqtt-heater-operator}"
+IMAGE="${IMAGE:-danielklt/mqtt-schedule-operator}"
 
 for cmd in kubectl curl base64; do
   command -v "$cmd" >/dev/null || { echo "error: $cmd not found" >&2; exit 1; }
@@ -61,6 +61,6 @@ printf '{"auths":{"ghcr.io":{"username":"%s","auth":"%s"}}}' "$GHCR_USER" "$auth
 unset token auth
 
 echo "Restarting the operator so it pulls with the new Secret"
-kubectl -n "$NAMESPACE" delete pod -l app.kubernetes.io/name=mqtt-heater-operator --ignore-not-found
+kubectl -n "$NAMESPACE" delete pod -l app.kubernetes.io/name=mqtt-schedule-operator --ignore-not-found
 echo "Done. Watch it with:"
-echo "  kubectl --kubeconfig $KUBECONFIG -n $NAMESPACE get pods -l app.kubernetes.io/name=mqtt-heater-operator -w"
+echo "  kubectl --kubeconfig $KUBECONFIG -n $NAMESPACE get pods -l app.kubernetes.io/name=mqtt-schedule-operator -w"

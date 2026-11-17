@@ -26,7 +26,7 @@ type Options struct {
 	Namespace  string // namespace of the Secret and the Deployment
 	Secret     string // users Secret, e.g. "mosquitto-users"
 	Deployment string // Mosquitto Deployment to restart, e.g. "mosquitto"; empty = no restart
-	User       string // username to ensure, e.g. "heater-operator"
+	User       string // username to ensure, e.g. "schedule-operator"
 }
 
 // Ensure adds Options.User with a random password to the users Secret if it is missing,

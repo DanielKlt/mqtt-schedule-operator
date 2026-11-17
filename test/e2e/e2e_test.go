@@ -31,7 +31,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"github.com/danielklt/mqtt-heater-operator/test/utils"
+	"github.com/danielklt/mqtt-schedule-operator/test/utils"
 )
 
 // namespace where the project is deployed in (config/default sets it)
@@ -41,16 +41,16 @@ const namespace = "home-system"
 const mqttFixtures = "test/e2e/testdata/mosquitto.yaml"
 
 // ensureMQTTUserJob is the Job that adds the operator's user to the mosquitto-users Secret
-const ensureMQTTUserJob = "mqtt-heater-operator-ensure-mqtt-user"
+const ensureMQTTUserJob = "mqtt-schedule-operator-ensure-mqtt-user"
 
 // serviceAccountName created for the project
-const serviceAccountName = "mqtt-heater-operator-controller-manager"
+const serviceAccountName = "mqtt-schedule-operator-controller-manager"
 
 // metricsServiceName is the name of the metrics service of the project
-const metricsServiceName = "mqtt-heater-operator-controller-manager-metrics-service"
+const metricsServiceName = "mqtt-schedule-operator-controller-manager-metrics-service"
 
 // metricsRoleBindingName is the name of the RBAC that will be created to allow get the metrics data
-const metricsRoleBindingName = "mqtt-heater-operator-metrics-binding"
+const metricsRoleBindingName = "mqtt-schedule-operator-metrics-binding"
 
 var _ = Describe("Manager", Ordered, func() {
 	var controllerPodName string
@@ -92,12 +92,12 @@ var _ = Describe("Manager", Ordered, func() {
 		_, err = utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred(), "ensure-mqtt-user Job did not complete")
 
-		By("checking that the Job added the heater-operator user to mosquitto-users")
+		By("checking that the Job added the schedule-operator user to mosquitto-users")
 		cmd = exec.Command("kubectl", "get", "secret", "mosquitto-users", "-n", namespace,
-			"-o", "jsonpath={.data.heater-operator}")
+			"-o", "jsonpath={.data.schedule-operator}")
 		password, err := utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(password).NotTo(BeEmpty(), "heater-operator user missing from mosquitto-users")
+		Expect(password).NotTo(BeEmpty(), "schedule-operator user missing from mosquitto-users")
 
 		// The Job restarts Mosquitto after adding a user.
 		waitForRollout("mosquitto")
@@ -159,6 +159,12 @@ var _ = Describe("Manager", Ordered, func() {
 				_, _ = fmt.Fprintf(GinkgoWriter, "HeatingSchedules:\n%s", out)
 			}
 
+			By("Fetching PlugSchedules")
+			cmd = exec.Command("kubectl", "get", "plugschedules", "-n", namespace, "-o", "yaml")
+			if out, err := utils.Run(cmd); err == nil {
+				_, _ = fmt.Fprintf(GinkgoWriter, "PlugSchedules:\n%s", out)
+			}
+
 			By("Fetching curl-metrics logs")
 			cmd = exec.Command("kubectl", "logs", "curl-metrics", "-n", namespace)
 			metricsOutput, err := utils.Run(cmd)
@@ -218,7 +224,7 @@ var _ = Describe("Manager", Ordered, func() {
 		It("should ensure the metrics endpoint is serving metrics", func() {
 			By("creating a ClusterRoleBinding for the service account to allow access to metrics")
 			cmd := exec.Command("kubectl", "create", "clusterrolebinding", metricsRoleBindingName,
-				"--clusterrole=mqtt-heater-operator-metrics-reader",
+				"--clusterrole=mqtt-schedule-operator-metrics-reader",
 				fmt.Sprintf("--serviceaccount=%s:%s", namespace, serviceAccountName),
 			)
 			_, err := utils.Run(cmd)
@@ -364,6 +370,38 @@ var _ = Describe("Manager", Ordered, func() {
 				g.Expect(hsField(hsName, "{.status.devices[0].inSync}")).To(Equal("true"))
 				g.Expect(hsField(hsName, "{.status.devices[0].lastSeen}")).NotTo(BeEmpty())
 			}).Should(Succeed())
+		})
+
+		It("should switch a plug to the scheduled state and report it in sync", func() {
+			// No rules and defaultState ON: the plug is switched on once and the fake device
+			// echoes {"state":"ON"} back as its state.
+			const name, plug = "e2e-plug", "e2e_plug"
+			Expect(applyManifest(fmt.Sprintf(`apiVersion: power.home/v1alpha1
+kind: PlugSchedule
+metadata:
+  name: %s
+  namespace: %s
+spec:
+  devices: [%s]
+  defaultState: "ON"
+`, name, namespace, plug))).To(Succeed())
+
+			psField := func(jsonpath string) string {
+				cmd := exec.Command("kubectl", "get", "plugschedule", name, "-n", namespace, "-o", "jsonpath="+jsonpath)
+				out, _ := utils.Run(cmd)
+				return out
+			}
+			Eventually(func(g Gomega) {
+				g.Expect(psField(`{.status.conditions[?(@.type=="Ready")].reason}`)).To(Equal("Applied"))
+				g.Expect(psField("{.status.desiredState}")).To(Equal("ON"))
+				g.Expect(fakeTRVLogs()).To(ContainSubstring(`received zigbee2mqtt/` + plug + `/set {"state":"ON"}`))
+				g.Expect(psField("{.status.devices[0].state}")).To(Equal("ON"))
+				g.Expect(psField("{.status.devices[0].inSync}")).To(Equal("true"))
+			}).Should(Succeed())
+
+			cmd := exec.Command("kubectl", "delete", "plugschedule", name, "-n", namespace)
+			_, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
 		})
 
 		It("should reject out-of-range temperatures through CRD validation", func() {

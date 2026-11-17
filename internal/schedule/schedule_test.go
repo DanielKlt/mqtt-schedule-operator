@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	heatingv1alpha1 "github.com/danielklt/mqtt-heater-operator/api/v1alpha1"
+	heatingv1alpha1 "github.com/danielklt/mqtt-schedule-operator/api/heating/v1alpha1"
 )
 
 var weekdays = []heatingv1alpha1.Weekday{"Mon", "Tue", "Wed", "Thu", "Fri"}

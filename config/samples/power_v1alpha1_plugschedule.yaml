@@ -1,0 +1,17 @@
+# Switches the office plug on Mon–Fri 08:00–18:00 (Europe/Berlin), off otherwise.
+apiVersion: power.home/v1alpha1
+kind: PlugSchedule
+metadata:
+  labels:
+    app.kubernetes.io/name: mqtt-schedule-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: office-daniel
+spec:
+  devices:
+    - office_room/plug/daniel
+  defaultState: "OFF"
+  rules:
+    - days: [Mon, Tue, Wed, Thu, Fri]
+      from: "08:00"
+      to: "18:00"
+      state: "ON"

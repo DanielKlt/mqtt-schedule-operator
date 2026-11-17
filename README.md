@@ -1,7 +1,12 @@
-# mqtt-heater-operator
+# mqtt-schedule-operator
 
-A Kubernetes operator that turns `HeatingSchedule` resources into the built-in weekly
-schedule of Zigbee radiator thermostats (SONOFF TRVZB) via zigbee2mqtt and MQTT.
+A Kubernetes operator for time schedules of Zigbee devices via zigbee2mqtt and MQTT
+(formerly `mqtt-heater-operator`):
+
+- `HeatingSchedule` (`heating.home/v1alpha1`): the built-in weekly schedule of radiator
+  thermostats (SONOFF TRVZB), see below.
+- `PlugSchedule` (`power.home/v1alpha1`): switches smart plugs on and off at set times, see
+  [Plug schedules](#plug-schedules).
 
 The schedule is written **into the TRV itself**, so heating keeps following it even when the
 cluster, Mosquitto or zigbee2mqtt is down. The operator only needs to be up to change it.
@@ -65,13 +70,51 @@ kubectl -n home-system patch hs living-room --type merge -p '{"spec":{"pausedUnt
 
 The field is not in Git, so Flux leaves it alone. `kubectl get hs` shows it in the `PAUSED UNTIL` column.
 
+## Plug schedules
+
+Plugs such as the SONOFF S60ZBTPF can't store a schedule, so for a `PlugSchedule` the operator itself
+publishes `{"state":"ON"}` / `{"state":"OFF"}` to `zigbee2mqtt/<plug>/set` at every switching time. While
+the cluster is down nothing switches.
+
+```yaml
+apiVersion: power.home/v1alpha1
+kind: PlugSchedule
+metadata:
+  name: office-daniel
+  namespace: home-system
+spec:
+  devices: [office_room/plug/daniel]
+  defaultState: "OFF"           # outside all rules (default OFF)
+  timeZone: Europe/Berlin       # default
+  rules:
+    - days: [Mon, Tue, Wed, Thu, Fri]
+      from: "08:00"
+      to: "18:00"
+      state: "ON"               # default ON
+```
+
+- The operator switches only **on edges**: when a switching time is reached, after a spec change and
+  when a pause ends. In between it leaves the plugs alone, so a plug switched by its button or in the
+  zigbee2mqtt UI keeps that state until the next switching time.
+- `status.desiredState`, `status.nextState` and `status.nextTransitionTime` say what the plan wants now
+  and when it switches next; `status.devices` shows each plug's reported state.
+- Rules on one day must not overlap; split rules that cross midnight (`22:00–24:00` and `00:00–06:00`).
+  Adjacent rules with the same state don't cause a switch.
+- `spec.pausedUntil` works as for heating: until then nothing is switched, afterwards the plan's state
+  at that moment is applied once. mqtt-chat-service sets it to `status.nextTransitionTime` on a manual
+  `plug … an|aus` (or to now + the given duration).
+
+```sh
+kubectl -n home-system get ps     # DESIRED, NEXT, NEXT AT, READY, PAUSED UNTIL
+```
+
 ## Configuration
 
 | Setting | Env / flag | Default |
 |---|---|---|
 | Broker | `MQTT_BROKER` / `--mqtt-broker` | `tcp://mosquitto.home-system.svc.cluster.local:1883` |
-| User | `MQTT_USERNAME` | `heater-operator` (set in `config/manager/manager.yaml`) |
-| Password | `MQTT_PASSWORD` | key `heater-operator` of the `mosquitto-users` Secret (created by the `ensure-mqtt-user` Job) |
+| User | `MQTT_USERNAME` | `schedule-operator` (set in `config/manager/manager.yaml`) |
+| Password | `MQTT_PASSWORD` | key `schedule-operator` of the `mosquitto-users` Secret (created by the `ensure-mqtt-user` Job) |
 | Base topic | `Z2M_BASE_TOPIC` / `--z2m-base-topic` | `zigbee2mqtt` |
 | Resync | `--resync-interval` | `6h` |
 
@@ -82,9 +125,9 @@ The operator is deployed into `home-system`, next to Mosquitto, so it can read `
 `.github/workflows/release.yml` runs on every push to `main`:
 
 1. `make test` (unit tests + envtest)
-2. builds `ghcr.io/danielklt/mqtt-heater-operator:sha-<commit>` (and `:latest`) for linux/amd64
+2. builds `ghcr.io/danielklt/mqtt-schedule-operator:sha-<commit>` (and `:latest`) for linux/amd64
 3. renders `make build-installer` for that tag and commits it to
-   `DanielKlt/home-automation` under `clusters/server-01/mqtt-heater-operator/`
+   `DanielKlt/home-automation` under `clusters/server-01/mqtt-schedule-operator/`
    (`kustomization.yaml` + `install.yaml`). Flux applies it from there.
 
 One-time setup:
@@ -95,7 +138,7 @@ One-time setup:
 - **Image pulls:** make the ghcr package public (Package settings → Change visibility), or add an
   `imagePullSecret` to the Deployment.
 - **MQTT user:** nothing to do. The `ensure-mqtt-user` Job (shipped in `install.yaml`) adds a
-  `heater-operator` key with a random password to `mosquitto-users` if it is missing and restarts
+  `schedule-operator` key with a random password to `mosquitto-users` if it is missing and restarts
   Mosquitto. Existing users are never changed; run the operator binary with `--ensure-mqtt-user=<name>`
   to do the same by hand.
 
@@ -107,8 +150,8 @@ so releases never overwrite them.
 ```sh
 make test            # unit tests + envtest
 make run             # run against the current kubeconfig (needs MQTT_* env and a reachable broker)
-make test-e2e        # Kind cluster + Mosquitto + fake TRV, exercises HeatingSchedule CRs (needs kind and docker)
-make build-installer IMG=ghcr.io/danielklt/mqtt-heater-operator:dev   # render dist/install.yaml
+make test-e2e        # Kind cluster + Mosquitto + fake TRV, exercises HeatingSchedule and PlugSchedule CRs (needs kind and docker)
+make build-installer IMG=ghcr.io/danielklt/mqtt-schedule-operator:dev   # render dist/install.yaml
 ```
 
 After changing `api/v1alpha1`, run `make generate manifests`.
