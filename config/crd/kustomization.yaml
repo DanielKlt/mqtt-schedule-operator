@@ -3,6 +3,7 @@
 # It should be run by config/default
 resources:
 - bases/heating.home_heatingschedules.yaml
+- bases/power.home_plugschedules.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

@@ -2,7 +2,7 @@ apiVersion: heating.home/v1alpha1
 kind: HeatingSchedule
 metadata:
   labels:
-    app.kubernetes.io/name: mqtt-heater-operator
+    app.kubernetes.io/name: mqtt-schedule-operator
     app.kubernetes.io/managed-by: kustomize
   name: living-room
   namespace: home-system

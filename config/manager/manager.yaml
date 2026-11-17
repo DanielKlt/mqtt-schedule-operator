@@ -5,7 +5,7 @@ metadata:
   namespace: system
   labels:
     control-plane: controller-manager
-    app.kubernetes.io/name: mqtt-heater-operator
+    app.kubernetes.io/name: mqtt-schedule-operator
     app.kubernetes.io/managed-by: kustomize
   annotations:
     # Stakater Reloader restarts the operator when mosquitto-users (its MQTT password) changes.
@@ -14,7 +14,7 @@ spec:
   selector:
     matchLabels:
       control-plane: controller-manager
-      app.kubernetes.io/name: mqtt-heater-operator
+      app.kubernetes.io/name: mqtt-schedule-operator
   replicas: 1
   template:
     metadata:
@@ -22,7 +22,7 @@ spec:
         kubectl.kubernetes.io/default-container: manager
       labels:
         control-plane: controller-manager
-        app.kubernetes.io/name: mqtt-heater-operator
+        app.kubernetes.io/name: mqtt-schedule-operator
     spec:
       # TODO(user): Uncomment the following code to configure the nodeAffinity expression
       # according to the platforms which are supported by your solution.
@@ -62,12 +62,12 @@ spec:
         env:
         # The MQTT user is a key in the hand-applied mosquitto-users Secret (key = username).
         - name: MQTT_USERNAME
-          value: heater-operator
+          value: schedule-operator
         - name: MQTT_PASSWORD
           valueFrom:
             secretKeyRef:
               name: mosquitto-users
-              key: heater-operator
+              key: schedule-operator
         ports:
         - containerPort: 8081
           name: health

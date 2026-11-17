@@ -44,7 +44,9 @@ func TestHandleMergesPartialStates(t *testing.T) {
 
 	c.handle(nil, fakeMsg{"zigbee2mqtt/heater", []byte(`{"system_mode":"auto","weekly_schedule_monday":"00:00/17","weekly_schedule_tuesday":"00:00/18"}`)})
 	c.handle(nil, fakeMsg{"zigbee2mqtt/heater", []byte(`{"weekly_schedule_monday":"00:00/19"}`)})
-	c.handle(nil, fakeMsg{"zigbee2mqtt/plug", []byte(`{"state":"ON"}`)})
+	c.handle(nil, fakeMsg{"zigbee2mqtt/office/plug", []byte(`{"state":"ON","power":42}`)})
+	c.handle(nil, fakeMsg{"zigbee2mqtt/office/plug", []byte(`{"power":40}`)})
+	c.handle(nil, fakeMsg{"zigbee2mqtt/sensor", []byte(`{"humidity":61}`)})
 
 	s, ok := c.State("heater")
 	if !ok {
@@ -53,10 +55,13 @@ func TestHandleMergesPartialStates(t *testing.T) {
 	if s.Schedule["monday"] != "00:00/19" || s.Schedule["tuesday"] != "00:00/18" || s.SystemMode != "auto" {
 		t.Errorf("unexpected merged state: %+v", s)
 	}
-	if _, ok := c.State("plug"); ok {
-		t.Error("non-TRV devices should be ignored")
+	if p, ok := c.State("office/plug"); !ok || p.State != "ON" {
+		t.Errorf("plug state = %+v, %v; want ON kept across the power-only update", p, ok)
 	}
-	if len(notified) != 2 {
-		t.Errorf("want 2 notifications, got %v", notified)
+	if _, ok := c.State("sensor"); ok {
+		t.Error("devices without schedule, mode or state should be ignored")
+	}
+	if len(notified) != 3 {
+		t.Errorf("want 3 notifications (heater twice, plug once), got %v", notified)
 	}
 }

@@ -1,4 +1,4 @@
-module github.com/danielklt/mqtt-heater-operator
+module github.com/danielklt/mqtt-schedule-operator
 
 go 1.26.0
 

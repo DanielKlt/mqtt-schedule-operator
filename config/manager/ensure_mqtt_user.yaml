@@ -1,5 +1,5 @@
 # Creates the operator's MQTT user before the operator needs it: adds the key
-# "heater-operator" with a random password to the mosquitto-users Secret if it is
+# "schedule-operator" with a random password to the mosquitto-users Secret if it is
 # missing, then restarts Mosquitto so its init container rebuilds the password file.
 # Existing users are never touched, so it is safe to run on every release.
 apiVersion: v1
@@ -8,7 +8,7 @@ metadata:
   name: ensure-mqtt-user
   namespace: system
   labels:
-    app.kubernetes.io/name: mqtt-heater-operator
+    app.kubernetes.io/name: mqtt-schedule-operator
     app.kubernetes.io/managed-by: kustomize
 ---
 # Only the users Secret and the Mosquitto Deployment, nothing else.
@@ -18,7 +18,7 @@ metadata:
   name: ensure-mqtt-user
   namespace: system
   labels:
-    app.kubernetes.io/name: mqtt-heater-operator
+    app.kubernetes.io/name: mqtt-schedule-operator
     app.kubernetes.io/managed-by: kustomize
 rules:
   - apiGroups: [""]
@@ -36,7 +36,7 @@ metadata:
   name: ensure-mqtt-user
   namespace: system
   labels:
-    app.kubernetes.io/name: mqtt-heater-operator
+    app.kubernetes.io/name: mqtt-schedule-operator
     app.kubernetes.io/managed-by: kustomize
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -53,7 +53,7 @@ metadata:
   name: ensure-mqtt-user
   namespace: system
   labels:
-    app.kubernetes.io/name: mqtt-heater-operator
+    app.kubernetes.io/name: mqtt-schedule-operator
     app.kubernetes.io/managed-by: kustomize
   annotations:
     # A Job's pod template is immutable; let Flux recreate the Job when a release
@@ -64,7 +64,7 @@ spec:
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: mqtt-heater-operator
+        app.kubernetes.io/name: mqtt-schedule-operator
         app.kubernetes.io/component: ensure-mqtt-user
     spec:
       serviceAccountName: ensure-mqtt-user
@@ -80,7 +80,7 @@ spec:
           image: controller:latest
           command: [/manager]
           args:
-            - --ensure-mqtt-user=heater-operator
+            - --ensure-mqtt-user=schedule-operator
             - --mqtt-users-secret=mosquitto-users
             - --mosquitto-deployment=mosquitto
           env:

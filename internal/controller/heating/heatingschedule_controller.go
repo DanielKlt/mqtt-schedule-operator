@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package controller
+package heating
 
 import (
 	"context"
@@ -33,9 +33,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
-	heatingv1alpha1 "github.com/danielklt/mqtt-heater-operator/api/v1alpha1"
-	"github.com/danielklt/mqtt-heater-operator/internal/mqtt"
-	"github.com/danielklt/mqtt-heater-operator/internal/schedule"
+	heatingv1alpha1 "github.com/danielklt/mqtt-schedule-operator/api/heating/v1alpha1"
+	"github.com/danielklt/mqtt-schedule-operator/internal/mqtt"
+	"github.com/danielklt/mqtt-schedule-operator/internal/schedule"
 )
 
 const (

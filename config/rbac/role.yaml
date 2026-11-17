@@ -20,3 +20,19 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - power.home
+  resources:
+  - plugschedules
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - power.home
+  resources:
+  - plugschedules/status
+  verbs:
+  - get
+  - patch
+  - update

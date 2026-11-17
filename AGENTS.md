@@ -1,4 +1,4 @@
-# mqtt-heater-operator - AI Agent Guide
+# mqtt-schedule-operator - AI Agent Guide
 
 ## Big picture first
 
@@ -11,11 +11,19 @@ update that file too.
 
 Related repos (siblings in `~/workspace/`):
 - `../home-automation`: GitOps hub. `HeatingSchedule` instances live in
-  `clusters/server-01/home-system/heating/`; CI of this repo commits the rendered manifests to
-  `clusters/server-01/mqtt-heater-operator/` (don't edit them by hand).
-- `../mqtt-chat-service`: chat bot that reads `HeatingSchedule`s and sets `spec.pausedUntil` for
-  manual overrides. It keeps a copy of this CRD: after changing `api/`, run `make sync-crd` there
-  and keep `pausedUntil` backwards compatible.
+  `clusters/server-01/home-system/heating/`, `PlugSchedule` instances in
+  `clusters/server-01/home-system/plugs/`; CI of this repo commits the rendered manifests to
+  `clusters/server-01/mqtt-schedule-operator/` (don't edit them by hand).
+- `../mqtt-chat-service`: chat bot that reads `HeatingSchedule`s and `PlugSchedule`s and sets
+  `spec.pausedUntil` for manual overrides (for plugs: until `status.nextTransitionTime`). It keeps a
+  copy of both CRDs: after changing `api/`, run `make sync-crd` there and keep `pausedUntil` and the
+  `PlugSchedule` status fields backwards compatible.
+
+This repo uses the **multi-group layout**: `api/heating/v1alpha1` + `internal/controller/heating`
+(`HeatingSchedule`), `api/power/v1alpha1` + `internal/controller/power` (`PlugSchedule`). Pure schedule
+logic lives in `internal/schedule` (TRV week strings) and `internal/plugschedule` (switching times).
+The repo was renamed from mqtt-heater-operator; `release.yml` removes the old GitOps folder
+(`GITOPS_OLD_PATH`) in the same commit that writes the new one; drop that once it is gone.
 
 ## Project Structure
 
