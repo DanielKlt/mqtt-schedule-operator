@@ -59,7 +59,8 @@ TRV keeps its own clock, so times are TRV local time.
 
 `spec.pausedUntil` (an RFC 3339 time) pauses a schedule: until then the operator writes nothing to its
 devices, not even drift corrections, and `Ready` is `False` with reason `Paused`. Right after that time it
-re-applies the weekly schedule and `mode` once. A time in the past has no effect.
+re-applies the weekly schedule and `mode` once and removes `pausedUntil` again, so the `PAUSED UNTIL`
+column of `kubectl get hs` / `kubectl get ps` only shows active pauses.
 
 mqtt-chat-service sets it on `heater <raum> <grad> [dauer]` and switches the TRV to `heat` meanwhile, so
 manual temperatures hold for the given time. By hand:

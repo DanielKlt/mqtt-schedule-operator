@@ -143,8 +143,10 @@ var _ = Describe("PlugSchedule Controller", func() {
 
 		By("applying the schedule's state once the pause ends")
 		now = time.Date(2026, 11, 16, 18, 0, 1, 0, berlin)
-		reconcileAndGet(key)
+		_, ps = reconcileAndGet(key)
 		Expect(states()).To(Equal([]any{"OFF", "OFF"}))
+		Expect(ps.Spec.PausedUntil).To(BeNil(), "the expired pause is removed")
+		Expect(ps.Status.ObservedGeneration).To(Equal(ps.Generation))
 		now = now.Add(time.Minute)
 		reconcileAndGet(key)
 		Expect(states()).To(HaveLen(2), "only once")

@@ -69,7 +69,7 @@ type PlugScheduleReconciler struct {
 	now func() time.Time // overridable in tests
 }
 
-// +kubebuilder:rbac:groups=power.home,resources=plugschedules,verbs=get;list;watch
+// +kubebuilder:rbac:groups=power.home,resources=plugschedules,verbs=get;list;watch;patch
 // +kubebuilder:rbac:groups=power.home,resources=plugschedules/status,verbs=get;update;patch
 
 // Reconcile applies the state the schedule wants to every plug listed in the PlugSchedule.
@@ -137,6 +137,16 @@ func (r *PlugScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		ps.Status.LastAppliedTime = &metav1.Time{Time: now}
 	}
 
+	// The pause is over and the plan's state is applied: drop the expired pausedUntil, so
+	// "kubectl get ps" only shows active pauses.
+	if ps.Spec.PausedUntil != nil && ps.Status.ObservedGeneration == ps.Generation {
+		if err := r.clearPause(ctx, &ps); err != nil {
+			return ctrl.Result{}, err
+		}
+		// Clearing bumped the generation; nothing else changed, so don't switch again for it.
+		ps.Status.ObservedGeneration = ps.Generation
+	}
+
 	msg := fmt.Sprintf("%d plug(s) %s", len(ps.Spec.Devices), ev.State)
 	if !ev.NextTransition.IsZero() {
 		msg += fmt.Sprintf(", %s at %s", ev.NextState, ev.NextTransition.Format(time.RFC3339))
@@ -173,6 +183,21 @@ func (r *PlugScheduleReconciler) observe(names []string, desired powerv1alpha1.P
 		out = append(out, ds)
 	}
 	return out
+}
+
+// clearPause removes spec.pausedUntil. The optimistic lock makes it fail (and the reconcile
+// retry) if the chat service set a new pause in the meantime.
+func (r *PlugScheduleReconciler) clearPause(ctx context.Context, ps *powerv1alpha1.PlugSchedule) error {
+	before := ps.DeepCopy()
+	ps.Spec.PausedUntil = nil
+	// Patch overwrites the object with the server's copy, whose status is still the old one;
+	// keep the status computed in this reconcile.
+	status := ps.Status.DeepCopy()
+	if err := r.Patch(ctx, ps, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); err != nil {
+		return err
+	}
+	ps.Status = *status
+	return nil
 }
 
 func (r *PlugScheduleReconciler) patchStatus(ctx context.Context, orig, ps *powerv1alpha1.PlugSchedule) error {
