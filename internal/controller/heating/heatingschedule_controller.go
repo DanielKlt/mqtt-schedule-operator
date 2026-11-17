@@ -70,7 +70,7 @@ type HeatingScheduleReconciler struct {
 	now func() time.Time
 }
 
-// +kubebuilder:rbac:groups=heating.home,resources=heatingschedules,verbs=get;list;watch
+// +kubebuilder:rbac:groups=heating.home,resources=heatingschedules,verbs=get;list;watch;patch
 // +kubebuilder:rbac:groups=heating.home,resources=heatingschedules/status,verbs=get;update;patch
 
 // Reconcile writes the desired weekly schedule into every TRV listed in the HeatingSchedule.
@@ -150,6 +150,16 @@ func (r *HeatingScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		lastApplied = now
 	}
 
+	// The pause is over and the schedule is applied again: drop the expired pausedUntil, so
+	// "kubectl get hs" only shows active pauses.
+	if hs.Spec.PausedUntil != nil && hs.Status.ObservedGeneration == hs.Generation {
+		if err := r.clearPause(ctx, &hs); err != nil {
+			return ctrl.Result{}, err
+		}
+		// Clearing bumped the generation; nothing else changed, so don't republish for it.
+		hs.Status.ObservedGeneration = hs.Generation
+	}
+
 	setReady(&hs, metav1.ConditionTrue, "Applied", fmt.Sprintf("schedule published to %d device(s)", len(hs.Spec.Devices)))
 	if err := r.patchStatus(ctx, orig, &hs); err != nil {
 		return ctrl.Result{}, err
@@ -178,6 +188,21 @@ func (r *HeatingScheduleReconciler) observe(names []string, desired schedule.Wee
 		out = append(out, ds)
 	}
 	return out, drifted
+}
+
+// clearPause removes spec.pausedUntil. The optimistic lock makes it fail (and the reconcile
+// retry) if the chat service set a new pause in the meantime.
+func (r *HeatingScheduleReconciler) clearPause(ctx context.Context, hs *heatingv1alpha1.HeatingSchedule) error {
+	before := hs.DeepCopy()
+	hs.Spec.PausedUntil = nil
+	// Patch overwrites the object with the server's copy, whose status is still the old one;
+	// keep the status computed in this reconcile.
+	status := hs.Status.DeepCopy()
+	if err := r.Patch(ctx, hs, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); err != nil {
+		return err
+	}
+	hs.Status = *status
+	return nil
 }
 
 func (r *HeatingScheduleReconciler) patchStatus(ctx context.Context, orig, hs *heatingv1alpha1.HeatingSchedule) error {

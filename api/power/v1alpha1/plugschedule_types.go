@@ -90,7 +90,7 @@ type PlugScheduleSpec struct {
 
 	// pausedUntil is a temporary manual override, set e.g. by the chat service after a manual
 	// switch. Until this time the operator switches nothing; afterwards it sets the state the
-	// schedule wants at that time once. A time in the past has no effect.
+	// schedule wants at that time once and removes the field. A time in the past has no effect.
 	// +optional
 	PausedUntil *metav1.Time `json:"pausedUntil,omitempty"`
 }

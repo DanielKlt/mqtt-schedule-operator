@@ -186,12 +186,30 @@ var _ = Describe("HeatingSchedule Controller", func() {
 		Expect(devices.published["kids_room/heater"]).To(HaveLen(2))
 		Expect(devices.published["kids_room/heater"][1]).To(HaveKeyWithValue("system_mode", "auto"))
 		Expect(meta.IsStatusConditionTrue(hs.Status.Conditions, conditionReady)).To(BeTrue())
+		Expect(hs.Spec.PausedUntil).To(BeNil(), "the expired pause is removed")
+		Expect(hs.Status.ObservedGeneration).To(Equal(hs.Generation), "removing it is no spec change to apply")
 
 		By("not re-applying again on the next reconcile")
 		devices.states["kids_room/heater"] = mqtt.DeviceState{Schedule: manual, SystemMode: "auto", LastSeen: now}
 		now = now.Add(time.Minute)
 		reconcileAndGet(key)
 		Expect(devices.published["kids_room/heater"]).To(HaveLen(2))
+	})
+
+	It("removes a pausedUntil that has already expired", func() {
+		past := metav1.NewTime(now.Add(-24 * time.Hour))
+		key := create("stale-pause", heatingv1alpha1.HeatingScheduleSpec{
+			Devices:            []string{"stale/heater"},
+			DefaultTemperature: 17,
+			PausedUntil:        &past,
+		})
+		_, hs := reconcileAndGet(key)
+		Expect(hs.Spec.PausedUntil).To(BeNil())
+		Expect(devices.published["stale/heater"]).To(HaveLen(1))
+
+		now = now.Add(time.Minute)
+		reconcileAndGet(key)
+		Expect(devices.published["stale/heater"]).To(HaveLen(1), "no republish caused by the cleanup")
 	})
 
 	It("reports an invalid schedule without publishing", func() {
