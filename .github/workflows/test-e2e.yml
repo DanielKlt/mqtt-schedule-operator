@@ -46,3 +46,9 @@ jobs:
         run: |
           go mod tidy
           make test-e2e
+
+      - name: Show AppArmor denials
+        # The runner's AppArmor profiles also confine processes inside Kind pods
+        # (see test/e2e/testdata/mosquitto.yaml), so show what they blocked.
+        if: failure()
+        run: sudo dmesg | grep -i 'apparmor="DENIED"' || echo "No AppArmor denials"
