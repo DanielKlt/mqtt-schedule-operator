@@ -14,7 +14,7 @@ import (
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/go-logr/logr"
 
-	"github.com/danielklt/mqtt-heater-operator/internal/schedule"
+	"github.com/danielklt/mqtt-schedule-operator/internal/schedule"
 )
 
 const publishTimeout = 10 * time.Second
@@ -23,7 +23,9 @@ const publishTimeout = 10 * time.Second
 type DeviceState struct {
 	Schedule   schedule.Week
 	SystemMode string
-	LastSeen   time.Time
+	// State is the on/off state of a switch or plug ("ON"/"OFF"), empty for TRVs.
+	State    string
+	LastSeen time.Time
 }
 
 // Config holds the broker connection settings.
@@ -150,8 +152,12 @@ func (c *Client) handle(_ paho.Client, msg paho.Message) {
 		state.SystemMode = mode
 		found = true
 	}
+	if st, ok := payload["state"].(string); ok {
+		state.State = st
+		found = true
+	}
 	if !found {
-		return // not a TRV, or a partial message without the fields we track
+		return // not a TRV or plug, or a partial message without the fields we track
 	}
 
 	c.mu.Lock()
@@ -164,6 +170,9 @@ func (c *Client) handle(_ paho.Client, msg paho.Message) {
 		}
 		if state.SystemMode == "" {
 			state.SystemMode = prev.SystemMode
+		}
+		if state.State == "" {
+			state.State = prev.State
 		}
 	}
 	c.states[device] = state

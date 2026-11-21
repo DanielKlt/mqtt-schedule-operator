@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	heatingv1alpha1 "github.com/danielklt/mqtt-heater-operator/api/v1alpha1"
+	heatingv1alpha1 "github.com/danielklt/mqtt-schedule-operator/api/heating/v1alpha1"
 )
 
 var weekdays = []heatingv1alpha1.Weekday{"Mon", "Tue", "Wed", "Thu", "Fri"}
@@ -130,6 +130,16 @@ func TestEqual(t *testing.T) {
 	}
 	if Equal("00:00/17 06:30/21", "00:00/17 06:30/21.5") {
 		t.Error("different temperatures should not compare equal")
+	}
+	// Real TRVZB report: padded to 6 transitions by repeating the last one.
+	if !Equal("00:00/12 05:30/24 09:00/21 18:30/23 21:00/12", "00:00/12 05:30/24 09:00/21 18:30/23 21:00/12 21:00/12") {
+		t.Error("TRV padding (repeated last transition) should compare equal")
+	}
+	if !Equal("00:00/12 09:00/24 20:00/12", "00:00/12 09:00/24 20:00/12 20:00/12 20:00/12 20:00/12") {
+		t.Error("padding with several repeats should compare equal")
+	}
+	if Equal("00:00/12 09:00/24 20:00/12", "00:00/12 09:00/24 20:00/12 20:00/14") {
+		t.Error("a different temperature at the same time is no padding")
 	}
 	if Equal("00:00/17", "garbage") {
 		t.Error("unparsable schedules should not compare equal")

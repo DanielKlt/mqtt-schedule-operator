@@ -16,7 +16,7 @@ permissions: {}
 
 jobs:
   metadata:
-    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'DanielKlt/mqtt-heater-operator'
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'DanielKlt/mqtt-schedule-operator'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -25,7 +25,7 @@ jobs:
     steps:
       - name: Fetch Dependabot metadata
         id: meta
-        uses: dependabot/fetch-metadata@v2
+        uses: dependabot/fetch-metadata@v3
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 

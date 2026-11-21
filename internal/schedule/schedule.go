@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	heatingv1alpha1 "github.com/danielklt/mqtt-heater-operator/api/v1alpha1"
+	heatingv1alpha1 "github.com/danielklt/mqtt-schedule-operator/api/heating/v1alpha1"
 )
 
 // MaxTransitions is the number of transitions per day a TRVZB accepts.
@@ -155,11 +155,17 @@ func Parse(s string) ([]Transition, error) {
 }
 
 // Equal reports whether two schedule strings describe the same transitions,
-// ignoring formatting differences such as "21" vs "21.0".
+// ignoring formatting differences such as "21" vs "21.0" and repeated transitions: the TRVZB
+// always reports 6 transitions and pads shorter schedules by repeating the last one
+// ("… 21:00/12 21:00/12").
 func Equal(a, b string) bool {
 	ta, errA := Parse(a)
 	tb, errB := Parse(b)
-	if errA != nil || errB != nil || len(ta) != len(tb) {
+	if errA != nil || errB != nil {
+		return false
+	}
+	ta, tb = dedup(ta), dedup(tb)
+	if len(ta) != len(tb) {
 		return false
 	}
 	for i := range ta {
@@ -168,6 +174,13 @@ func Equal(a, b string) bool {
 		}
 	}
 	return true
+}
+
+// dedup drops transitions that repeat the previous one exactly.
+func dedup(ts []Transition) []Transition {
+	return slices.CompactFunc(ts, func(x, y Transition) bool {
+		return x.Minute == y.Minute && math.Abs(x.Temperature-y.Temperature) <= 0.01
+	})
 }
 
 // WeekEqual reports whether the observed schedule contains every desired day with equal transitions.

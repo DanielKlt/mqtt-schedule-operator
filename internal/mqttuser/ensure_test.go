@@ -22,7 +22,7 @@ func objects() (*corev1.Secret, *appsv1.Deployment) {
 	return secret, deploy
 }
 
-var opts = Options{Namespace: "home-system", Secret: "mosquitto-users", Deployment: "mosquitto", User: "heater-operator"}
+var opts = Options{Namespace: "home-system", Secret: "mosquitto-users", Deployment: "mosquitto", User: "schedule-operator"}
 
 func TestEnsureAddsMissingUserAndRestartsMosquitto(t *testing.T) {
 	secret, deploy := objects()
@@ -35,8 +35,8 @@ func TestEnsureAddsMissingUserAndRestartsMosquitto(t *testing.T) {
 	}
 
 	got, _ := cs.CoreV1().Secrets("home-system").Get(context.Background(), "mosquitto-users", metav1.GetOptions{})
-	if len(got.Data["heater-operator"]) != 43 {
-		t.Errorf("want a 43-char password, got %d chars", len(got.Data["heater-operator"]))
+	if len(got.Data["schedule-operator"]) != 43 {
+		t.Errorf("want a 43-char password, got %d chars", len(got.Data["schedule-operator"]))
 	}
 	if string(got.Data["zigbee2mqtt"]) != "existing" {
 		t.Error("existing users must be kept")
@@ -50,7 +50,7 @@ func TestEnsureAddsMissingUserAndRestartsMosquitto(t *testing.T) {
 
 func TestEnsureLeavesExistingUserAlone(t *testing.T) {
 	secret, deploy := objects()
-	secret.Data["heater-operator"] = []byte("keep-me")
+	secret.Data["schedule-operator"] = []byte("keep-me")
 	cs := fake.NewClientset(secret, deploy)
 
 	created, err := Ensure(context.Background(), cs, opts, time.Now())
@@ -58,7 +58,7 @@ func TestEnsureLeavesExistingUserAlone(t *testing.T) {
 		t.Fatalf("want no change, got created=%v err=%v", created, err)
 	}
 	got, _ := cs.CoreV1().Secrets("home-system").Get(context.Background(), "mosquitto-users", metav1.GetOptions{})
-	if string(got.Data["heater-operator"]) != "keep-me" {
+	if string(got.Data["schedule-operator"]) != "keep-me" {
 		t.Error("existing password must not be rotated")
 	}
 	d, _ := cs.AppsV1().Deployments("home-system").Get(context.Background(), "mosquitto", metav1.GetOptions{})

@@ -20,8 +20,11 @@ resources:
 - metrics_reader_role.yaml
 # For each CRD, "Admin", "Editor" and "Viewer" roles are scaffolded by
 # default, aiding admins in cluster management. Those roles are
-# not used by the mqtt-heater-operator itself. You can comment the following lines
+# not used by the mqtt-schedule-operator itself. You can comment the following lines
 # if you do not want those helpers be installed with your Project.
+- power_plugschedule_admin_role.yaml
+- power_plugschedule_editor_role.yaml
+- power_plugschedule_viewer_role.yaml
 - heatingschedule_admin_role.yaml
 - heatingschedule_editor_role.yaml
 - heatingschedule_viewer_role.yaml

@@ -22,6 +22,7 @@ import (
 	"flag"
 	"os"
 	"time"
+	_ "time/tzdata" // zone database for PlugSchedule spec.timeZone in the distroless image
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -39,10 +40,12 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
-	heatingv1alpha1 "github.com/danielklt/mqtt-heater-operator/api/v1alpha1"
-	"github.com/danielklt/mqtt-heater-operator/internal/controller"
-	"github.com/danielklt/mqtt-heater-operator/internal/mqtt"
-	"github.com/danielklt/mqtt-heater-operator/internal/mqttuser"
+	heatingv1alpha1 "github.com/danielklt/mqtt-schedule-operator/api/heating/v1alpha1"
+	powerv1alpha1 "github.com/danielklt/mqtt-schedule-operator/api/power/v1alpha1"
+	heatingcontroller "github.com/danielklt/mqtt-schedule-operator/internal/controller/heating"
+	powercontroller "github.com/danielklt/mqtt-schedule-operator/internal/controller/power"
+	"github.com/danielklt/mqtt-schedule-operator/internal/mqtt"
+	"github.com/danielklt/mqtt-schedule-operator/internal/mqttuser"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -55,6 +58,7 @@ func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
 	utilruntime.Must(heatingv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(powerv1alpha1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -213,16 +217,20 @@ func main() {
 		Broker:    mqttBroker,
 		Username:  os.Getenv("MQTT_USERNAME"),
 		Password:  os.Getenv("MQTT_PASSWORD"),
-		ClientID:  "mqtt-heater-operator-" + hostname,
+		ClientID:  "mqtt-schedule-operator-" + hostname,
 		BaseTopic: z2mBaseTopic,
 	}, ctrl.Log.WithName("mqtt"))
 	// Device state updates re-trigger the schedules that list the device. The buffer
 	// absorbs bursts; a dropped event is caught by the next resync.
-	deviceEvents := make(chan event.GenericEvent, 100)
+	// One channel per controller: a channel source hands each event to one consumer only.
+	heatingEvents := make(chan event.GenericEvent, 100)
+	plugEvents := make(chan event.GenericEvent, 100)
 	mqttClient.OnState = func(device string) {
-		select {
-		case deviceEvents <- controller.DeviceEvent(device):
-		default:
+		for _, ch := range []chan event.GenericEvent{heatingEvents, plugEvents} {
+			select {
+			case ch <- heatingcontroller.DeviceEvent(device):
+			default:
+			}
 		}
 	}
 	if err := mqttClient.Connect(); err != nil {
@@ -231,14 +239,23 @@ func main() {
 	}
 	defer mqttClient.Disconnect()
 
-	if err := (&controller.HeatingScheduleReconciler{
+	if err := (&heatingcontroller.HeatingScheduleReconciler{
 		Client:         mgr.GetClient(),
 		Scheme:         mgr.GetScheme(),
 		Devices:        mqttClient,
 		ResyncInterval: resyncInterval,
-		DeviceEvents:   deviceEvents,
+		DeviceEvents:   heatingEvents,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "heatingschedule")
+		os.Exit(1)
+	}
+	if err := (&powercontroller.PlugScheduleReconciler{
+		Client:       mgr.GetClient(),
+		Scheme:       mgr.GetScheme(),
+		Devices:      mqttClient,
+		DeviceEvents: plugEvents,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "power-plugschedule")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
