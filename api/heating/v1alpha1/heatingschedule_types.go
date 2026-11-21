@@ -91,7 +91,7 @@ type HeatingScheduleSpec struct {
 	// pausedUntil is a temporary manual override, set e.g. by the chat service after a manual
 	// temperature change. Until this time the operator writes nothing to the devices (so a manual
 	// "heat" mode and setpoint are kept); afterwards it re-applies the schedule and mode once.
-	// A time in the past has no effect.
+	// A time in the past has no effect; the operator removes the field once the pause is over.
 	// +optional
 	PausedUntil *metav1.Time `json:"pausedUntil,omitempty"`
 }

@@ -11,11 +11,29 @@ rules:
   verbs:
   - get
   - list
+  - patch
   - watch
 - apiGroups:
   - heating.home
   resources:
   - heatingschedules/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - power.home
+  resources:
+  - plugschedules
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
+  - power.home
+  resources:
+  - plugschedules/status
   verbs:
   - get
   - patch

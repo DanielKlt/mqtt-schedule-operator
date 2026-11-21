@@ -2,7 +2,7 @@
 #   1. run the tests
 #   2. build the operator image and push it to ghcr.io
 #   3. render the install manifests for that image and commit them to the GitOps repo,
-#      where Flux picks them up from clusters/server-01/mqtt-heater-operator/
+#      where Flux picks them up from clusters/server-01/mqtt-schedule-operator/
 #
 # Required setup (see README "Release pipeline"):
 #   - repository variable GITOPS_APP_ID and secret GITOPS_APP_PRIVATE_KEY of a GitHub App
@@ -19,10 +19,14 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/danielklt/mqtt-heater-operator
+  IMAGE: ghcr.io/danielklt/mqtt-schedule-operator
   GITOPS_OWNER: DanielKlt
   GITOPS_REPO: home-automation
-  GITOPS_PATH: clusters/server-01/mqtt-heater-operator
+  GITOPS_PATH: clusters/server-01/mqtt-schedule-operator
+  # Folder of the operator's old name (mqtt-heater-operator). It is removed in the same commit
+  # that adds GITOPS_PATH, so Flux sees the HeatingSchedule CRD move instead of disappearing
+  # (prune: true would otherwise delete the CRD and with it every HeatingSchedule).
+  GITOPS_OLD_PATH: clusters/server-01/mqtt-heater-operator
 
 jobs:
   test:
@@ -30,8 +34,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
       - run: make test
@@ -45,20 +49,20 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - id: tag
         run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           # server-01 is amd64; add linux/arm64 here if an ARM node joins
@@ -79,9 +83,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
 
@@ -90,14 +94,14 @@ jobs:
 
       - name: Get a token for the GitOps repo
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.GITOPS_APP_ID }}
           private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
           owner: ${{ env.GITOPS_OWNER }}
           repositories: ${{ env.GITOPS_REPO }}
 
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.GITOPS_OWNER }}/${{ env.GITOPS_REPO }}
           token: ${{ steps.app-token.outputs.token }}
@@ -133,12 +137,15 @@ jobs:
         run: |
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
+          if [ -d "${GITOPS_OLD_PATH}" ]; then
+            git rm -r -q "${GITOPS_OLD_PATH}"
+          fi
           git add "${GITOPS_PATH}"
           if git diff --cached --quiet; then
             echo "GitOps repo already up to date"
             exit 0
           fi
-          git commit -m "Deploy mqtt-heater-operator ${TAG}" \
+          git commit -m "Deploy mqtt-schedule-operator ${TAG}" \
                      -m "Source: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
           # Retry once on a concurrent push to the GitOps repo
           git push || { git pull --rebase && git push; }

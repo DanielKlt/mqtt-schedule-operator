@@ -6,8 +6,9 @@ cliVersion: 4.16.0
 domain: home
 layout:
 - go.kubebuilder.io/v4
-projectName: mqtt-heater-operator
-repo: github.com/danielklt/mqtt-heater-operator
+multigroup: true
+projectName: mqtt-schedule-operator
+repo: github.com/danielklt/mqtt-schedule-operator
 resources:
 - api:
     crdVersion: v1
@@ -16,6 +17,15 @@ resources:
   domain: home
   group: heating
   kind: HeatingSchedule
-  path: github.com/danielklt/mqtt-heater-operator/api/v1alpha1
+  path: github.com/danielklt/mqtt-schedule-operator/api/heating/v1alpha1
+  version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: home
+  group: power
+  kind: PlugSchedule
+  path: github.com/danielklt/mqtt-schedule-operator/api/power/v1alpha1
   version: v1alpha1
 version: "3"

@@ -1,0 +1,44 @@
+# Deletes old images of ghcr.io/danielklt/mqtt-schedule-operator. GHCR keeps every pushed version forever.
+#
+# Keeps the 10 newest tagged releases (sha-<commit>, so a rollback in home-automation is possible)
+# plus "latest". The deployed image is always the newest release. Untagged versions are deleted
+# only if no kept image refers to them: build-push-action adds a provenance attestation, so every
+# tag is an index with untagged child manifests, and deleting those children would break the pull.
+# This action follows those links; actions/delete-package-versions does not.
+#
+# Manual runs default to a dry run; check the log, then run again with dry_run unticked.
+name: Cleanup images
+
+on:
+  schedule:
+    - cron: "17 3 * * 0" # Sundays 03:17 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only log what would be deleted
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: cleanup-images
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f # v1.2.2
+        with:
+          package: mqtt-schedule-operator
+          keep-n-tagged: 10
+          exclude-tags: latest
+          delete-untagged: true
+          delete-partial-images: true
+          delete-orphaned-images: true
+          delete-ghost-images: true
+          validate: true
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
