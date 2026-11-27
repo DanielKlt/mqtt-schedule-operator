@@ -12,7 +12,7 @@ permissions: {}
 
 concurrency:
   # github.workflow is the caller's name when called, so the standalone run and
-  # the Dependabot auto-merge run of the same PR do not cancel each other.
+  # the run called from Tests for a Dependabot PR do not cancel each other.
   group: e2e-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 

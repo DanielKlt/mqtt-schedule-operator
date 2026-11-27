@@ -1,5 +1,5 @@
 # Weekly dependency updates. Minor and patch updates are merged automatically once
-# Lint, Tests and E2E Tests pass (see .github/workflows/dependabot-automerge.yml).
+# Lint, Unit tests and E2E tests pass (dependabot-merge job in .github/workflows/test.yml).
 version: 2
 updates:
   - package-ecosystem: gomod

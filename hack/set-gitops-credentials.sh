@@ -2,9 +2,12 @@
 # Copies the GitHub App credentials Flux uses (flux-system/flux-system Secret) into this
 # repository's Actions settings, so the release workflow can push to the GitOps repo:
 #   - variable GITOPS_APP_ID
-#   - secret   GITOPS_APP_PRIVATE_KEY
+#   - secret   GITOPS_APP_PRIVATE_KEY (Actions and Dependabot; the latter for auto-merging
+#              Dependabot PRs, since Dependabot-triggered workflows only see Dependabot secrets)
 #
 # The app needs "Contents: read & write" on the GitOps repo; Flux alone only needs read.
+# For Dependabot auto-merge it must also be installed on this repo with
+# "Contents", "Pull requests" and "Workflows: read & write".
 #
 # Usage: hack/set-gitops-credentials.sh [owner/repo]
 #   FLUX_KUBECONFIG kubeconfig of the cluster running Flux (default: ~/.kube/microk8s-server-01)
@@ -45,10 +48,13 @@ gh variable set GITOPS_APP_ID --repo "$REPO" --body "$app_id"
 
 echo "Setting secret GITOPS_APP_PRIVATE_KEY on $REPO"
 secret_value githubAppPrivateKey | gh secret set GITOPS_APP_PRIVATE_KEY --repo "$REPO"
+secret_value githubAppPrivateKey | gh secret set GITOPS_APP_PRIVATE_KEY --repo "$REPO" --app dependabot
 
 echo "Done. Current settings:"
 gh variable list --repo "$REPO"
 gh secret list --repo "$REPO"
+gh secret list --repo "$REPO" --app dependabot
 echo
 echo "Make sure the app (ID $app_id) has 'Contents: read & write' on the GitOps repo:"
 echo "  https://github.com/settings/apps -> your app -> Permissions & events"
+echo "For Dependabot auto-merge, also install it on $REPO with 'Contents', 'Pull requests' and 'Workflows: read & write'."
