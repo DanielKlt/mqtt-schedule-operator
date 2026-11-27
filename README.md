@@ -159,12 +159,14 @@ After changing `api/v1alpha1`, run `make generate manifests`.
 
 ## Dependency updates
 
-Dependabot (`.github/dependabot.yml`) opens weekly PRs for Go modules and GitHub Actions.
-For minor and patch updates, `.github/workflows/dependabot-automerge.yml` runs Lint, Unit tests
-and E2E tests on the PR and squash-merges it only if all three pass. It doesn't rely on branch
-protection or GitHub auto-merge, which private repos on GitHub Free don't have.
-Major updates wait for a manual review.
+Dependabot (`.github/dependabot.yml`) opens PRs every weekday (Mon-Fri, 06:00) for Go modules and
+GitHub Actions. The `dependabot-merge` job in `.github/workflows/test.yml` squash-merges every update,
+majors included, once Lint, Unit tests and E2E tests have passed on exactly that commit. It doesn't
+rely on branch protection or GitHub auto-merge, which private repos on GitHub Free don't have.
+The merge triggers the Release workflow, so updates are deployed automatically.
 
-Merges made with `GITHUB_TOKEN` don't trigger the Release workflow. To deploy Dependabot
-updates automatically, add a Dependabot secret `DEPENDABOT_AUTOMERGE_TOKEN` (fine-grained PAT
-for this repo with Contents and Pull requests read & write).
+One-time setup: the merge uses the Release workflow's GitHub App (a push with `GITHUB_TOKEN` would not
+start the release). Install that app on this repo too with *Contents*, *Pull requests* and *Workflows:
+read & write* (*Workflows* because GitHub Actions updates change files in `.github/workflows/`), and run
+`hack/set-gitops-credentials.sh` again: it also stores `GITOPS_APP_PRIVATE_KEY` as a Dependabot secret,
+because workflows started by Dependabot only see Dependabot secrets.
