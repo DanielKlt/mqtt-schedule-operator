@@ -3,7 +3,6 @@ name: Tests
 on:
   push:
   pull_request:
-  workflow_call:
 
 permissions: {}
 
@@ -28,3 +27,49 @@ jobs:
         run: |
           go mod tidy
           make test
+
+  # Lint and E2E tests also run as their own workflows. They are called here again for
+  # Dependabot PRs so that dependabot-merge can depend on them (needs only sees jobs of
+  # the same workflow run).
+  lint:
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'DanielKlt/mqtt-schedule-operator'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/lint.yml
+
+  e2e:
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'DanielKlt/mqtt-schedule-operator'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test-e2e.yml
+
+  # Merges every Dependabot PR (majors included) once lint, unit and e2e tests have passed.
+  # The merge to main triggers the release workflow.
+  # It uses a GitHub App token, not GITHUB_TOKEN: pushes by GITHUB_TOKEN start no
+  # workflows, so the release would never run (setup: README "Dependency updates").
+  dependabot-merge:
+    # Skipped or failed jobs above block it, so nothing is merged untested.
+    needs: [test, lint, e2e]
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'DanielKlt/mqtt-schedule-operator'
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get an app token for this repository
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+          # workflows: GitHub refuses to merge a PR that touches .github/workflows/ (Actions
+          # updates) without it.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      - name: Merge
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+          SHA: ${{ github.event.pull_request.head.sha }} # only the commit that was tested
+        # --match-head-commit refuses to merge if Dependabot pushed a newer commit meanwhile.
+        run: gh pr merge --squash --delete-branch --match-head-commit "$SHA" "$PR"
