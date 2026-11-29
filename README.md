@@ -168,5 +168,5 @@ The merge triggers the Release workflow, so updates are deployed automatically.
 One-time setup: the merge uses the Release workflow's GitHub App (a push with `GITHUB_TOKEN` would not
 start the release). Install that app on this repo too with *Contents*, *Pull requests* and *Workflows:
 read & write* (*Workflows* because GitHub Actions updates change files in `.github/workflows/`), and run
-`hack/set-gitops-credentials.sh` again: it also stores `GITOPS_APP_PRIVATE_KEY` as a Dependabot secret,
+`~/workspace/snippets/set-gitops-credentials.sh` again: it also stores `GITOPS_APP_PRIVATE_KEY` as a Dependabot secret,
 because workflows started by Dependabot only see Dependabot secrets.
