@@ -196,6 +196,64 @@ var _ = Describe("HeatingSchedule Controller", func() {
 		Expect(devices.published["kids_room/heater"]).To(HaveLen(2))
 	})
 
+	It("keeps a setpoint set by hand until the next schedule change", func() {
+		reconciler.ResyncInterval = time.Hour
+		// now is Saturday 13:00 in Berlin; the schedule changes next at 18:00 Berlin = 17:00 UTC.
+		key := create("hall", heatingv1alpha1.HeatingScheduleSpec{
+			Devices:            []string{"hall/heater"},
+			DefaultTemperature: 17,
+			Rules: []heatingv1alpha1.HeatingRule{
+				{Days: []heatingv1alpha1.Weekday{"Sat"}, From: "18:00", To: "22:00", Temperature: 21},
+			},
+		})
+		_, hs := reconcileAndGet(key)
+		Expect(devices.published["hall/heater"]).To(HaveLen(1))
+		change := time.Date(2026, 11, 14, 17, 0, 0, 0, time.UTC)
+
+		By("tolerating the heat mode a manual setpoint switches the TRV to")
+		devices.states["hall/heater"] = mqtt.DeviceState{Schedule: hs.Status.Schedule, SystemMode: "heat", LastSeen: now}
+		now = now.Add(5 * time.Minute)
+		res, hs := reconcileAndGet(key)
+		Expect(devices.published["hall/heater"]).To(HaveLen(1))
+		Expect(hs.Status.Devices).To(ConsistOf(HaveField("InSync", true)))
+		Expect(res.RequeueAfter).To(Equal(55 * time.Minute)) // resync comes before the change
+
+		By("a resync rewriting the schedule but not the mode")
+		now = now.Add(time.Hour)
+		res, _ = reconcileAndGet(key)
+		Expect(devices.published["hall/heater"]).To(HaveLen(2))
+		Expect(devices.published["hall/heater"][1]).NotTo(HaveKey("system_mode"))
+		Expect(devices.published["hall/heater"][1]).To(HaveKey("weekly_schedule_saturday"))
+
+		By("restoring auto mode at the next schedule change")
+		now = change.Add(time.Second)
+		reconcileAndGet(key)
+		Expect(devices.published["hall/heater"]).To(HaveLen(3))
+		Expect(devices.published["hall/heater"][2]).To(HaveKeyWithValue("system_mode", "auto"))
+
+		By("starting a new override after the device was back in auto")
+		devices.states["hall/heater"] = mqtt.DeviceState{Schedule: hs.Status.Schedule, SystemMode: "auto", LastSeen: now}
+		now = now.Add(time.Minute)
+		reconcileAndGet(key)
+		devices.states["hall/heater"] = mqtt.DeviceState{Schedule: hs.Status.Schedule, SystemMode: "heat", LastSeen: now}
+		now = now.Add(5 * time.Minute)
+		reconcileAndGet(key)
+		Expect(devices.published["hall/heater"]).To(HaveLen(3))
+	})
+
+	It("still corrects a TRV switched off by hand", func() {
+		key := create("attic", heatingv1alpha1.HeatingScheduleSpec{
+			Devices:            []string{"attic/heater"},
+			DefaultTemperature: 17,
+		})
+		_, hs := reconcileAndGet(key)
+		devices.states["attic/heater"] = mqtt.DeviceState{Schedule: hs.Status.Schedule, SystemMode: "off", LastSeen: now}
+		now = now.Add(minRepublishInterval)
+		reconcileAndGet(key)
+		Expect(devices.published["attic/heater"]).To(HaveLen(2))
+		Expect(devices.published["attic/heater"][1]).To(HaveKeyWithValue("system_mode", "auto"))
+	})
+
 	It("removes a pausedUntil that has already expired", func() {
 		past := metav1.NewTime(now.Add(-24 * time.Hour))
 		key := create("stale-pause", heatingv1alpha1.HeatingScheduleSpec{

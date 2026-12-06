@@ -49,7 +49,11 @@ and `status.devices[].inSync` whether the TRV reports that schedule back.
    `Ready=False / InvalidSchedule` and nothing is written.
 2. The operator publishes `system_mode` and `weekly_schedule_<day>` to `zigbee2mqtt/<device>/set`.
 3. It subscribes to `zigbee2mqtt/#` and compares what each TRV reports. A device that drifts
-   (e.g. after a reset) gets the schedule again, at most every 2 minutes.
+   (e.g. after a reset) gets the schedule again, at most every 2 minutes. Exception: a TRV in
+   `mode: auto` that reports `heat` was set by hand (button, Home Assistant). That setpoint is
+   kept until the next temperature change in the schedule; then the operator switches the TRV
+   back to `auto`. A routine resync in between rewrites the schedule but leaves the mode alone.
+   The override is tracked in memory: after an operator restart it lasts until the then-next change.
 4. Every schedule is re-published after `--resync-interval` (default 6h) regardless.
 
 Limits: rules can't cross midnight (split them into `22:00–24:00` and `00:00–06:00`), and the

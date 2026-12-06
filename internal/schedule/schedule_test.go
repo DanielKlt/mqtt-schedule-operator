@@ -3,6 +3,7 @@ package schedule
 import (
 	"strings"
 	"testing"
+	"time"
 
 	heatingv1alpha1 "github.com/danielklt/mqtt-schedule-operator/api/heating/v1alpha1"
 )
@@ -150,5 +151,41 @@ func TestEqual(t *testing.T) {
 	}
 	if !WeekEqual(desired, Week{"monday": "00:00/17.0", "tuesday": "x"}) {
 		t.Error("extra observed days should be ignored")
+	}
+}
+
+func TestNextChange(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	week := Week{}
+	for _, d := range Days {
+		week[d.Long] = "00:00/17"
+	}
+	week["monday"] = "00:00/17 06:30/21 08:00/17"
+	week["tuesday"] = "00:00/17 06:30/21 08:00/17"
+
+	at := func(day, hh, mm int) time.Time { return time.Date(2026, 12, day, hh, mm, 0, 0, berlin) } // Dec 7 = Monday
+	tests := []struct {
+		name string
+		week Week
+		t    time.Time
+		want time.Time
+	}{
+		{"before the morning window", week, at(7, 5, 0), at(7, 6, 30)},
+		{"inside the morning window", week, at(7, 7, 0), at(7, 8, 0)},
+		{"exactly at a transition", week, at(7, 6, 30), at(7, 8, 0)},
+		{"skips midnight without a change", week, at(7, 9, 0), at(8, 6, 30)},
+		{"over the weekend", week, at(9, 9, 0), at(14, 6, 30)},
+		{"from another zone", week, at(7, 5, 0).UTC(), at(7, 6, 30)},
+		{"constant schedule falls back to midnight", Week{"monday": "00:00/18"}, at(7, 9, 0), at(8, 0, 0)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NextChange(tt.week, tt.t, berlin); !got.Equal(tt.want) {
+				t.Errorf("NextChange() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

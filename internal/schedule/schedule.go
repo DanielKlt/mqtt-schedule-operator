@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	heatingv1alpha1 "github.com/danielklt/mqtt-schedule-operator/api/heating/v1alpha1"
 )
@@ -192,6 +193,31 @@ func WeekEqual(desired, observed Week) bool {
 		}
 	}
 	return true
+}
+
+// NextChange returns the first time after t at which the weekly schedule switches to a
+// different temperature, with the schedule's clock times read in loc. A schedule that never
+// changes yields the next midnight.
+func NextChange(w Week, t time.Time, loc *time.Location) time.Time {
+	t = t.In(loc)
+	y, m, d := t.Date()
+	cur := math.NaN() // temperature in effect at t, known once a transition at or before t is seen
+	// Start a day early so the temperature in effect at t is known before t's day begins.
+	for offset := -1; offset <= 7; offset++ {
+		date := time.Date(y, m, d+offset, 0, 0, 0, 0, loc)
+		ts, err := Parse(w[Days[(int(date.Weekday())+6)%7].Long])
+		if err != nil {
+			continue
+		}
+		for _, tr := range ts {
+			at := time.Date(y, m, d+offset, tr.Minute/60, tr.Minute%60, 0, 0, loc)
+			if at.After(t) && !math.IsNaN(cur) && math.Abs(tr.Temperature-cur) > 0.01 {
+				return at
+			}
+			cur = tr.Temperature
+		}
+	}
+	return time.Date(y, m, d+1, 0, 0, 0, 0, loc)
 }
 
 func parseClock(s string) (int, error) {

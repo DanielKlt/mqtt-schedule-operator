@@ -47,6 +47,15 @@ const (
 	minRepublishInterval = 2 * time.Minute
 )
 
+// trvLocation is the zone the TRVs run their weekly schedule in.
+var trvLocation = func() *time.Location {
+	loc, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}()
+
 // Devices is the zigbee2mqtt side of the reconciler; *mqtt.Client implements it.
 type Devices interface {
 	SetDevice(device string, payload map[string]any) error
@@ -68,6 +77,13 @@ type HeatingScheduleReconciler struct {
 
 	// now is overridable in tests.
 	now func() time.Time
+
+	// overrides maps a device that was switched to "heat" by hand (e.g. a setpoint set in
+	// Home Assistant) to the next schedule change, when auto mode is restored. Only the single
+	// reconcile worker touches it.
+	// shortcut: in memory, so an operator restart restarts the override until the then-next
+	// change; move it into status if that ever matters.
+	overrides map[string]time.Time
 }
 
 // +kubebuilder:rbac:groups=heating.home,resources=heatingschedules,verbs=get;list;watch;patch
@@ -103,7 +119,7 @@ func (r *HeatingScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		mode = heatingv1alpha1.ModeAuto
 	}
 
-	devices, drifted := r.observe(hs.Spec.Devices, desired, mode)
+	devices, drifted, overridden, overrideEnd := r.observe(ctx, hs.Spec.Devices, desired, mode, now)
 	hs.Status.Devices = devices
 
 	lastApplied := time.Time{}
@@ -130,11 +146,16 @@ func (r *HeatingScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	pauseEnded := hs.Spec.PausedUntil != nil && lastApplied.Before(hs.Spec.PausedUntil.Time)
 
 	if specChanged || resyncDue || driftRepublish || pauseEnded {
-		payload := map[string]any{"system_mode": string(mode)}
-		for day, s := range desired {
-			payload["weekly_schedule_"+day] = s
-		}
 		for _, d := range hs.Spec.Devices {
+			payload := map[string]any{}
+			// A routine resync must not end a manual override early; a spec change or an
+			// ended pause re-applies the mode as well.
+			if !overridden[d] || specChanged || pauseEnded {
+				payload["system_mode"] = string(mode)
+			}
+			for day, s := range desired {
+				payload["weekly_schedule_"+day] = s
+			}
 			if err := r.Devices.SetDevice(d, payload); err != nil {
 				setReady(&hs, metav1.ConditionFalse, "PublishFailed", fmt.Sprintf("device %s: %v", d, err))
 				if perr := r.patchStatus(ctx, orig, &hs); perr != nil {
@@ -170,24 +191,57 @@ func (r *HeatingScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	if drifted && next > minRepublishInterval {
 		next = minRepublishInterval
 	}
+	// Wake up when a manual override ends to restore auto mode.
+	if !overrideEnd.IsZero() && overrideEnd.Sub(now) < next {
+		next = overrideEnd.Sub(now) + time.Second
+	}
 	return ctrl.Result{RequeueAfter: next}, nil
 }
 
 // observe compares each device's reported state with the desired one. drifted is true
 // when a device that has reported its state differs from the desired schedule or mode.
-func (r *HeatingScheduleReconciler) observe(names []string, desired schedule.Week, mode heatingv1alpha1.HeatingMode) ([]heatingv1alpha1.DeviceStatus, bool) {
+// A device in auto mode that reports "heat" was set by hand (TRV button, Home Assistant);
+// that is no drift until the next schedule change, so a manual setpoint holds like the TRV's
+// own temporary override would. overridden lists those devices, overrideEnd is the earliest
+// end of such an override (zero if none).
+func (r *HeatingScheduleReconciler) observe(ctx context.Context, names []string, desired schedule.Week,
+	mode heatingv1alpha1.HeatingMode, now time.Time) ([]heatingv1alpha1.DeviceStatus, bool, map[string]bool, time.Time) {
 	out := make([]heatingv1alpha1.DeviceStatus, 0, len(names))
 	drifted := false
+	overridden := map[string]bool{}
+	var overrideEnd time.Time
 	for _, name := range names {
 		ds := heatingv1alpha1.DeviceStatus{Name: name}
 		if s, ok := r.Devices.State(name); ok {
 			ds.LastSeen = &metav1.Time{Time: s.LastSeen}
-			ds.InSync = schedule.WeekEqual(desired, s.Schedule) && (s.SystemMode == "" || s.SystemMode == string(mode))
+			modeOK := s.SystemMode == "" || s.SystemMode == string(mode)
+			if mode == heatingv1alpha1.ModeAuto && s.SystemMode == "heat" {
+				end, ok := r.overrides[name]
+				if !ok {
+					end = schedule.NextChange(desired, now, trvLocation)
+					if r.overrides == nil {
+						r.overrides = map[string]time.Time{}
+					}
+					r.overrides[name] = end
+					logf.FromContext(ctx).Info("manual override detected, keeping it until the next schedule change",
+						"device", name, "until", end)
+				}
+				if now.Before(end) {
+					modeOK = true
+					overridden[name] = true
+					if overrideEnd.IsZero() || end.Before(overrideEnd) {
+						overrideEnd = end
+					}
+				}
+			} else {
+				delete(r.overrides, name)
+			}
+			ds.InSync = schedule.WeekEqual(desired, s.Schedule) && modeOK
 			drifted = drifted || !ds.InSync
 		}
 		out = append(out, ds)
 	}
-	return out, drifted
+	return out, drifted, overridden, overrideEnd
 }
 
 // clearPause removes spec.pausedUntil. The optimistic lock makes it fail (and the reconcile
