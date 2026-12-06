@@ -75,6 +75,11 @@ spec:
                 minItems: 1
                 type: array
                 x-kubernetes-list-type: set
+              offOnly:
+                description: |-
+                  offOnly makes the operator only ever switch the plugs off: switching on is left to people
+                  (button, Home Assistant, chat). status.nextState/nextTransitionTime then name the next switch-off.
+                type: boolean
               pausedUntil:
                 description: |-
                   pausedUntil is a temporary manual override, set e.g. by the chat service after a manual

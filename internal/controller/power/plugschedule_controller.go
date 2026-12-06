@@ -91,10 +91,15 @@ func (r *PlugScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 	ev := sched.Evaluate(now)
 	ps.Status.DesiredState = ev.State
+	// The next switch the operator really makes; chat-service pauses until it.
+	next := ev
+	if ps.Spec.OffOnly && next.NextState == powerv1alpha1.StateOn {
+		next = sched.Evaluate(next.NextTransition)
+	}
 	ps.Status.NextState, ps.Status.NextTransitionTime = "", nil
-	if !ev.NextTransition.IsZero() {
-		ps.Status.NextState = ev.NextState
-		ps.Status.NextTransitionTime = &metav1.Time{Time: ev.NextTransition}
+	if !next.NextTransition.IsZero() {
+		ps.Status.NextState = next.NextState
+		ps.Status.NextTransitionTime = &metav1.Time{Time: next.NextTransition}
 	}
 	ps.Status.Devices = r.observe(ps.Spec.Devices, ev.State)
 
@@ -122,7 +127,11 @@ func (r *PlugScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request
 
 	if specChanged || transitionDue || pauseEnded {
 		payload := map[string]any{"state": string(ev.State)}
-		for _, d := range ps.Spec.Devices {
+		devices := ps.Spec.Devices
+		if ps.Spec.OffOnly && ev.State == powerv1alpha1.StateOn {
+			devices = nil
+		}
+		for _, d := range devices {
 			if err := r.Devices.SetDevice(d, payload); err != nil {
 				setReady(&ps, metav1.ConditionFalse, "PublishFailed", fmt.Sprintf("device %s: %v", d, err))
 				if perr := r.patchStatus(ctx, orig, &ps); perr != nil {
@@ -131,7 +140,7 @@ func (r *PlugScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request
 				return ctrl.Result{}, err
 			}
 		}
-		log.Info("switched plugs", "devices", ps.Spec.Devices, "state", ev.State,
+		log.Info("switched plugs", "devices", devices, "state", ev.State,
 			"specChanged", specChanged, "transition", transitionDue, "pauseEnded", pauseEnded)
 		ps.Status.ObservedGeneration = ps.Generation
 		ps.Status.LastAppliedTime = &metav1.Time{Time: now}
@@ -148,8 +157,8 @@ func (r *PlugScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	msg := fmt.Sprintf("%d plug(s) %s", len(ps.Spec.Devices), ev.State)
-	if !ev.NextTransition.IsZero() {
-		msg += fmt.Sprintf(", %s at %s", ev.NextState, ev.NextTransition.Format(time.RFC3339))
+	if !next.NextTransition.IsZero() {
+		msg += fmt.Sprintf(", %s at %s", next.NextState, next.NextTransition.Format(time.RFC3339))
 	}
 	setReady(&ps, metav1.ConditionTrue, "Applied", msg)
 	if err := r.patchStatus(ctx, orig, &ps); err != nil {

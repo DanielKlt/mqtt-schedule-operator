@@ -104,6 +104,9 @@ spec:
 - `spec.pausedUntil` works as for heating: until then nothing is switched, afterwards the plan's state
   at that moment is applied once. mqtt-chat-service sets it to `status.nextTransitionTime` on a manual
   `plug … an|aus` (or to now + the given duration).
+- `spec.offOnly: true` only ever switches off (e.g. a TV off at midnight, switched on only by hand):
+  switch-on times, new schedules and pause ends never switch on, and `status.nextTransitionTime`
+  names the next switch-off.
 
 ```sh
 kubectl -n home-system get ps     # DESIRED, NEXT, NEXT AT, READY, PAUSED UNTIL

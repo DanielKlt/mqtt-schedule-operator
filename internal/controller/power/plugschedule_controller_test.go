@@ -152,6 +152,30 @@ var _ = Describe("PlugSchedule Controller", func() {
 		Expect(states()).To(HaveLen(2), "only once")
 	})
 
+	It("never switches on with offOnly", func() {
+		// On by default, off 00:00–06:00 (TV: off at midnight, on only by hand).
+		key := create("offonly", powerv1alpha1.PlugScheduleSpec{
+			Devices: []string{plug}, DefaultState: powerv1alpha1.StateOn, OffOnly: true,
+			Rules: []powerv1alpha1.PlugRule{{Days: []powerv1alpha1.Weekday{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"},
+				From: "00:00", To: "06:00", State: powerv1alpha1.StateOff}},
+		})
+
+		_, ps := reconcileAndGet(key)
+		Expect(states()).To(BeEmpty(), "a new schedule does not switch on")
+		Expect(ps.Status.NextState).To(Equal(powerv1alpha1.StateOff))
+		Expect(ps.Status.NextTransitionTime.Time).To(BeTemporally("==", time.Date(2026, 11, 17, 0, 0, 0, 0, berlin)))
+
+		now = time.Date(2026, 11, 17, 0, 0, 1, 0, berlin)
+		_, ps = reconcileAndGet(key)
+		Expect(states()).To(Equal([]any{"OFF"}))
+		Expect(ps.Status.NextTransitionTime.Time).To(BeTemporally("==", time.Date(2026, 11, 18, 0, 0, 0, 0, berlin)),
+			"the 06:00 switch-on is skipped")
+
+		now = time.Date(2026, 11, 17, 6, 0, 1, 0, berlin)
+		reconcileAndGet(key)
+		Expect(states()).To(Equal([]any{"OFF"}), "not switched on at 06:00")
+	})
+
 	It("does nothing while suspended and reports invalid schedules", func() {
 		spec := workdays.DeepCopy()
 		spec.Suspend = true

@@ -88,6 +88,11 @@ type PlugScheduleSpec struct {
 	// +optional
 	Suspend bool `json:"suspend,omitempty"`
 
+	// offOnly makes the operator only ever switch the plugs off: switching on is left to people
+	// (button, Home Assistant, chat). status.nextState/nextTransitionTime then name the next switch-off.
+	// +optional
+	OffOnly bool `json:"offOnly,omitempty"`
+
 	// pausedUntil is a temporary manual override, set e.g. by the chat service after a manual
 	// switch. Until this time the operator switches nothing; afterwards it sets the state the
 	// schedule wants at that time once and removes the field. A time in the past has no effect.
